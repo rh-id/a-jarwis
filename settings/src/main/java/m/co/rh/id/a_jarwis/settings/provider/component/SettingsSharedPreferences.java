@@ -14,6 +14,9 @@ public class SettingsSharedPreferences {
     private static final String SHARED_PREFERENCES_NAME = "SettingsSharedPreferences";
     /** Default: Material You dynamic colors are enabled (when supported by the device). */
     public static final boolean DEFAULT_DYNAMIC_COLORS_ENABLED = true;
+    /** Default: Screenshot blocking is disabled. */
+    public static final boolean DEFAULT_BLOCK_SCREENSHOTS = false;
+
     private ExecutorService mExecutorService;
     private SharedPreferences mSharedPreferences;
 
@@ -21,6 +24,10 @@ public class SettingsSharedPreferences {
     private String mSelectedThemeKey;
     private BehaviorSubject<Boolean> mDynamicColorsEnabled;
     private String mDynamicColorsEnabledKey;
+    
+    // New setting for blocking screenshots
+    private BehaviorSubject<Boolean> mBlockScreenshots;
+    private String mBlockScreenshotsKey;
 
     public SettingsSharedPreferences(Provider provider) {
         mExecutorService = provider.get(ExecutorService.class);
@@ -28,31 +35,32 @@ public class SettingsSharedPreferences {
                 SHARED_PREFERENCES_NAME, Context.MODE_PRIVATE);
         mSelectedTheme = BehaviorSubject.createDefault(-1);
         mDynamicColorsEnabled = BehaviorSubject.createDefault(DEFAULT_DYNAMIC_COLORS_ENABLED);
+        mBlockScreenshots = BehaviorSubject.createDefault(DEFAULT_BLOCK_SCREENSHOTS);
         initValue();
     }
 
     private void initValue() {
-        mSelectedThemeKey = SHARED_PREFERENCES_NAME
-                + ".selectedTheme";
-
+        mSelectedThemeKey = SHARED_PREFERENCES_NAME + ".selectedTheme";
         int selectedTheme = mSharedPreferences.getInt(
-                mSelectedThemeKey,
-                mSelectedTheme.getValue());
+                mSelectedThemeKey, mSelectedTheme.getValue());
         setSelectedTheme(selectedTheme);
 
-        mDynamicColorsEnabledKey = SHARED_PREFERENCES_NAME
-                + ".dynamicColorsEnabled";
+        mDynamicColorsEnabledKey = SHARED_PREFERENCES_NAME + ".dynamicColorsEnabled";
         boolean dynamicColorsEnabled = mSharedPreferences.getBoolean(
-                mDynamicColorsEnabledKey,
-                mDynamicColorsEnabled.getValue());
+                mDynamicColorsEnabledKey, mDynamicColorsEnabled.getValue());
         setDynamicColorsEnabled(dynamicColorsEnabled);
+        
+        mBlockScreenshotsKey = SHARED_PREFERENCES_NAME + ".blockScreenshots";
+        boolean blockScreenshots = mSharedPreferences.getBoolean(
+                mBlockScreenshotsKey, mBlockScreenshots.getValue());
+        setBlockScreenshots(blockScreenshots);
     }
 
+    // --- Theme Settings ---
     private void selectedTheme(int setting) {
         mSelectedTheme.onNext(setting);
         mExecutorService.execute(() ->
-                mSharedPreferences.edit().putInt(mSelectedThemeKey, setting)
-                        .commit());
+                mSharedPreferences.edit().putInt(mSelectedThemeKey, setting).commit());
     }
 
     public void setSelectedTheme(int setting) {
@@ -63,11 +71,11 @@ public class SettingsSharedPreferences {
         return Flowable.fromObservable(mSelectedTheme, BackpressureStrategy.BUFFER);
     }
 
+    // --- Dynamic Colors Settings ---
     private void dynamicColorsEnabled(boolean enabled) {
         mDynamicColorsEnabled.onNext(enabled);
         mExecutorService.execute(() ->
-                mSharedPreferences.edit().putBoolean(mDynamicColorsEnabledKey, enabled)
-                        .commit());
+                mSharedPreferences.edit().putBoolean(mDynamicColorsEnabledKey, enabled).commit());
     }
 
     public void setDynamicColorsEnabled(boolean enabled) {
@@ -81,5 +89,25 @@ public class SettingsSharedPreferences {
 
     public Flowable<Boolean> getDynamicColorsEnabledFlow() {
         return Flowable.fromObservable(mDynamicColorsEnabled, BackpressureStrategy.BUFFER);
+    }
+    
+    // --- Block Screenshots Settings ---
+    private void blockScreenshots(boolean enabled) {
+        mBlockScreenshots.onNext(enabled);
+        mExecutorService.execute(() ->
+                mSharedPreferences.edit().putBoolean(mBlockScreenshotsKey, enabled).commit());
+    }
+
+    public void setBlockScreenshots(boolean enabled) {
+        blockScreenshots(enabled);
+    }
+
+    public boolean isBlockScreenshots() {
+        Boolean current = mBlockScreenshots.getValue();
+        return current != null ? current : DEFAULT_BLOCK_SCREENSHOTS;
+    }
+
+    public Flowable<Boolean> getBlockScreenshotsFlow() {
+        return Flowable.fromObservable(mBlockScreenshots, BackpressureStrategy.BUFFER);
     }
 }
