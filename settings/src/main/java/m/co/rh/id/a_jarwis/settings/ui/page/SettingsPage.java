@@ -9,6 +9,7 @@ import java.util.ArrayList;
 
 import m.co.rh.id.a_jarwis.base.ui.component.AppBarSV;
 import m.co.rh.id.a_jarwis.settings.R;
+import m.co.rh.id.a_jarwis.settings.ui.component.BlockScreenshotsMenuSV;
 import m.co.rh.id.a_jarwis.settings.ui.component.LicensesMenuSV;
 import m.co.rh.id.a_jarwis.settings.ui.component.LogMenuSV;
 import m.co.rh.id.a_jarwis.settings.ui.component.StorageMenuSV;
@@ -30,6 +31,10 @@ public class SettingsPage extends StatefulView<Activity> {
         mStatefulViews = new ArrayList<>();
         ThemeMenuSV themeMenuSV = new ThemeMenuSV();
         mStatefulViews.add(themeMenuSV);
+        
+        BlockScreenshotsMenuSV blockScreenshotsMenuSV = new BlockScreenshotsMenuSV();
+        mStatefulViews.add(blockScreenshotsMenuSV);
+        
         LogMenuSV logMenuSV = new LogMenuSV();
         mStatefulViews.add(logMenuSV);
         StorageMenuSV storageMenuSV = new StorageMenuSV();
