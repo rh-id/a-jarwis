@@ -48,6 +48,28 @@ This is AI utility app for Android device, it basically uses AI model directly o
     <li>Exports JPEG; the depth model downloads on first use</li>
 </ul>
 
+### Remove Background (Subject Segmentation)
+<ul>
+    <li>A standalone home feature with its own tile and a dedicated single-image editor:
+        the on-device IS-Net general-use model (downloaded on demand) segments the salient
+        subject and everything else becomes fully transparent</li>
+    <li>Finds the salient subject of any kind, not only people (unlike the portrait mode):
+        a general-use salient-object segmenter in a remove-background-only editor with
+        no mode toggle or strength slider</li>
+    <li>Fixed 1024x1024 model input (aspect-distorting resize, no letterbox) producing a
+        soft alpha mask; an interior-hardening pass re-solidifies translucent areas on
+        low-contrast subjects (a white shirt against a white wall) so the old background
+        does not bleed through</li>
+    <li>A "no clear subject" gate leaves the image untouched and shows a notice, and the
+        save/share export is skipped</li>
+    <li>Exports PNG preserving transparency: the preview is segmented once at a downscaled
+        resolution and the mask is rebuilt at full resolution on save/share</li>
+    <li>The model (~171 MB) is downloaded from the official rembg GitHub release and verified
+        against a pinned SHA-256 (upstream DIS model Apache-2.0, rembg ONNX conversion MIT);
+        the segmentation processor is released when the editor closes (its inference retains
+        a ~1 GB native workspace)</li>
+</ul>
+
 ### Magic Eraser (Object Removal)
 <ul>
     <li>Pick a photo and paint brush strokes over the object to remove, then press
@@ -120,15 +142,21 @@ This is AI utility app for Android device, it basically uses AI model directly o
         default on Android 12+)</li>
     <li>In-app settings page with a log viewer, open-source licenses list, version info, and
         a donations page</li>
+    <li>Storage page for managing the downloaded AI models: every model is grouped by feature
+        and listed with its on-disk size and last-used time, delete one model or all of
+        them at once</li>
+    <li>Re-download a deleted model from the same page with live progress; the page also
+        serves as the app's Android "manage space" screen</li>
 </ul>
 
 ### On-Demand AI Model Download
 <ul>
     <li>AI models are not bundled with the app; when a feature is used for the first time, the
         required models are downloaded once over the internet from their official Hugging Face
-        repositories (<code>ModelDownloadDialog</code> enqueues <code>ModelDownloadWorker</code>,
+        repositories, except IS-Net, which comes from the pinned rembg GitHub release
+        (<code>ModelDownloadDialog</code> enqueues <code>ModelDownloadWorker</code>,
         which runs <code>ModelDownloader</code>)</li>
-    <li>Each model is verified against the sha256 checksum reported by its Hugging Face repository
+    <li>Each model is verified against the sha256 checksum reported by its source repository
         before use (downloads are resumable), and the download progress is streamed live to the
         UI via <code>ModelChangeNotifier</code> (RxJava)</li>
     <li>An internet connection is only needed for the initial download; afterwards all features
@@ -141,10 +169,10 @@ The project follows a modular, layered architecture designed to separate concern
 
 ### Modules
 
-*   **`:app`**: The entry point. Contains all UI pages (home, the seven editors, QR scanner, AI detector), navigation registration, and the feature workflows.
-*   **`:ml-engine`**: The core intelligence. Encapsulates the logic engines (`FaceEngine`, `STEngine`, `QREngine`, `PersonSegEngine`, `MagicEraserEngine`, `AiDetectEngine`, `PhotoRestoreEngine`), the AI model catalog with on-demand model download from Hugging Face, and background workers (`WorkManager`).
+*   **`:app`**: The entry point. Contains all UI pages (home, the eight editors, QR scanner, AI detector), navigation registration, and the feature workflows.
+*   **`:ml-engine`**: The core intelligence. Encapsulates the logic engines (`FaceEngine`, `STEngine`, `QREngine`, `PersonSegEngine`, `DepthEngine`, `SubjectSegEngine`, `MagicEraserEngine`, `AiDetectEngine`, `PhotoRestoreEngine`), the AI model catalog with on-demand model download from Hugging Face (except IS-Net, which comes from the pinned rembg GitHub release), and background workers (`WorkManager`).
 *   **`:base`**: Shared infrastructure. Contains DI setup (`a-provider` modules), utilities (`FileHelper`, `ImageHelper`, `MediaHelper`), common UI components, and the navigation route constants.
-*   **`:settings`**: In-app settings. Theme selection (light/dark/system, Material You dynamic colors), in-app log viewer, open-source licenses page (auto-generated at build time), and version info.
+*   **`:settings`**: In-app settings. Theme selection (light/dark/system, Material You dynamic colors), in-app log viewer, open-source licenses page (auto-generated at build time), version info, and a Storage page for managing the downloaded AI models (`ModelStorageManager` from `:ml-engine`, on which `:settings` depends).
 
 ### Key Libraries
 
@@ -153,7 +181,7 @@ The project follows a modular, layered architecture designed to separate concern
 *   **StatefulView**: A framework for building state-aware UI components.
 *   **RxAndroid (RxJava 3)**: Manages asynchronous events and threading in the UI layer.
 *   **WorkManager**: Handles deferrable, guaranteed background work (on-demand AI model download).
-*   **OpenCV**: Powers the on-device computer vision — face detection, QR code detection, portrait segmentation, style transfer, object segmentation/inpainting, image deblurring/upscaling, monocular depth estimation and AI image detection (DNN).
+*   **OpenCV**: Powers the on-device computer vision — face detection, QR code detection, portrait segmentation, style transfer, object segmentation/inpainting, image deblurring/upscaling, monocular depth estimation, subject segmentation and AI image detection (DNN).
 *   **CameraX**: Powers the live QR scanner camera preview and frame analysis.
 
 ## Logic Flow & Patterns
