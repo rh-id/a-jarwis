@@ -510,7 +510,9 @@
   license: The Apache Software License, Version 2.0
   licenseUrl: http://www.apache.org/licenses/LICENSE-2.0.txt
   url: https://developer.android.com/jetpack/androidx/releases/exifinterface#1.3.6
-# Static entries: AI models downloaded at runtime from Hugging Face (not bundled in the APK).
+# Static entries: AI models downloaded at runtime (not bundled in the APK, hosted on
+# Hugging Face and GitHub releases). Each entry's url is its exact download URL from
+# MLEngineInstance.ModelType.
 # Licenses are per-model, verified against primary sources: the OpenCV Zoo repo root is
 # Apache-2.0, but each model directory carries its own license (YuNet's is MIT), and the
 # fast neural style models are BSD-3-Clause per the ONNX Model Zoo model card (the
@@ -519,22 +521,42 @@
   copyrightHolder: Shiqi Yu
   license: MIT
   licenseUrl: https://huggingface.co/opencv/face_detection_yunet/raw/main/LICENSE
-  url: https://huggingface.co/opencv/face_detection_yunet
+  url: https://huggingface.co/opencv/face_detection_yunet/resolve/main/face_detection_yunet_2023mar.onnx
 - name: SFace face recognition model
   copyrightHolder: Yaoyao Zhong (OpenCV Zoo)
   license: Apache-2.0
   licenseUrl: https://www.apache.org/licenses/LICENSE-2.0.txt
-  url: https://huggingface.co/opencv/face_recognition_sface
-- name: Fast neural style transfer models (candy-9, mosaic-9, pointilism-9, rain-princess-9, udnie-9)
+  url: https://huggingface.co/opencv/face_recognition_sface/resolve/main/face_recognition_sface_2021dec_int8.onnx
+- name: Fast neural style transfer model (candy-9)
   copyrightHolder: PyTorch contributors (ONNX Model Zoo)
   license: BSD-3-Clause
   licenseUrl: https://opensource.org/licenses/BSD-3-Clause
-  url: https://github.com/onnx/models/tree/main/validated/vision/style_transfer/fast_neural_style
+  url: https://huggingface.co/onnxmodelzoo/candy-9/resolve/main/candy-9.onnx
+- name: Fast neural style transfer model (mosaic-9)
+  copyrightHolder: PyTorch contributors (ONNX Model Zoo)
+  license: BSD-3-Clause
+  licenseUrl: https://opensource.org/licenses/BSD-3-Clause
+  url: https://huggingface.co/onnxmodelzoo/mosaic-9/resolve/main/mosaic-9.onnx
+- name: Fast neural style transfer model (pointilism-9)
+  copyrightHolder: PyTorch contributors (ONNX Model Zoo)
+  license: BSD-3-Clause
+  licenseUrl: https://opensource.org/licenses/BSD-3-Clause
+  url: https://huggingface.co/onnxmodelzoo/pointilism-9/resolve/main/pointilism-9.onnx
+- name: Fast neural style transfer model (rain-princess-9)
+  copyrightHolder: PyTorch contributors (ONNX Model Zoo)
+  license: BSD-3-Clause
+  licenseUrl: https://opensource.org/licenses/BSD-3-Clause
+  url: https://huggingface.co/onnxmodelzoo/rain-princess-9/resolve/main/rain-princess-9.onnx
+- name: Fast neural style transfer model (udnie-9)
+  copyrightHolder: PyTorch contributors (ONNX Model Zoo)
+  license: BSD-3-Clause
+  licenseUrl: https://opensource.org/licenses/BSD-3-Clause
+  url: https://huggingface.co/onnxmodelzoo/udnie-9/resolve/main/udnie-9.onnx
 - name: PP-HumanSeg portrait segmentation model
   copyrightHolder: PaddlePaddle Authors
   license: Apache-2.0
   licenseUrl: https://www.apache.org/licenses/LICENSE-2.0.txt
-  url: https://huggingface.co/opencv/human_segmentation_pphumanseg
+  url: https://huggingface.co/opencv/human_segmentation_pphumanseg/resolve/main/human_segmentation_pphumanseg_2023mar_int8bq.onnx
 # ISNet general-use subject segmentation model: the checkpoint is the DIS
 # authors' Apache-2.0 release; the ONNX conversion is distributed under the
 # MIT licence of github.com/danielgatis/rembg. The model is downloaded from
@@ -551,34 +573,34 @@
   copyrightHolder: EfficientSAM authors (yformer)
   license: Apache-2.0
   licenseUrl: https://www.apache.org/licenses/LICENSE-2.0.txt
-  url: https://huggingface.co/opencv/image_segmentation_efficientsam
+  url: https://huggingface.co/opencv/image_segmentation_efficientsam/resolve/main/image_segmentation_efficientsam_ti_2025april.onnx
 - name: LaMa image inpainting model
   copyrightHolder: Samsung Research
   license: Apache-2.0
   licenseUrl: https://www.apache.org/licenses/LICENSE-2.0.txt
-  url: https://huggingface.co/opencv/inpainting_lama
+  url: https://huggingface.co/opencv/inpainting_lama/resolve/main/inpainting_lama_2025jan.onnx
 - name: CommunityForensics DeepfakeDet-ViT model
   copyrightHolder: Jeongsoo Park and Andrew Owens (University of Michigan)
   license: MIT
   licenseUrl: https://github.com/JeongsooP/Community-Forensics/blob/main/LICENSE
-  url: https://huggingface.co/buildborderless/CommunityForensics-DeepfakeDet-ViT
+  url: https://huggingface.co/buildborderless/CommunityForensics-DeepfakeDet-ViT/resolve/main/onnx/model.onnx
 - name: NAFNet image restoration model (deblurring NAFNet)
   copyrightHolder: megvii-model
   license: MIT License
   licenseUrl: https://github.com/megvii-research/NAFNet
-  url: https://huggingface.co/opencv/deblurring_nafnet
+  url: https://huggingface.co/opencv/deblurring_nafnet/resolve/main/deblurring_nafnet_2025may.onnx
 - name: NAFNet image restoration model (BasicSR portions)
   copyrightHolder: BasicSR Authors
   license: Apache License 2.0
   licenseUrl: https://github.com/megvii-research/NAFNet
-  url: https://huggingface.co/opencv/deblurring_nafnet
+  url: https://huggingface.co/opencv/deblurring_nafnet/resolve/main/deblurring_nafnet_2025may.onnx
 - name: Swin2SR image super-resolution model (SwinV2)
   copyrightHolder: SwinIR/Swin2SR Authors
   license: Apache License 2.0
   licenseUrl: https://github.com/mv-lab/swin2sr
-  url: https://huggingface.co/onnx-community/swin2SR-realworld-sr-x4-64-bsrgan-psnr-ONNX
+  url: https://huggingface.co/onnx-community/swin2SR-realworld-sr-x4-64-bsrgan-psnr-ONNX/resolve/main/onnx/model.onnx
 - name: Depth Anything V2 Small model
   copyrightHolder: Depth Anything authors (ByteDance)
   license: Apache License 2.0
   licenseUrl: https://github.com/DepthAnything/Depth-Anything-V2/blob/main/LICENSE
-  url: https://huggingface.co/onnx-community/depth-anything-v2-small
+  url: https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/main/onnx/model.onnx
