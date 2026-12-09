@@ -5,6 +5,8 @@ import m.co.rh.id.a_jarwis.app.ui.page.common.ModelDownloadDialog;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.graphics.Bitmap;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.net.Uri;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -23,6 +25,7 @@ import androidx.core.content.ContextCompat;
 
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.color.MaterialColors;
 
 import java.io.File;
 import java.io.IOException;
@@ -440,7 +443,14 @@ public class StyleEditorPage extends StatefulView<Activity> implements RequireCo
 
     private StyleTile buildStyleTile(Activity activity, int theme, int tileSize, int tileMargin) {
         FrameLayout tileRoot = new FrameLayout(activity);
-        tileRoot.setBackgroundResource(R.drawable.state_selected);
+        // runtime-resolved selection background: "?attr" references in drawable XML
+        // are not reliably resolved when a StateListDrawable is inflated as a view
+        // background and crash when unresolvable; resolve the theme color here instead
+        StateListDrawable selectedBackground = new StateListDrawable();
+        selectedBackground.addState(new int[]{android.R.attr.state_selected},
+                new ColorDrawable(MaterialColors.getColor(tileRoot,
+                        androidx.appcompat.R.attr.colorPrimary)));
+        tileRoot.setBackground(selectedBackground);
         tileRoot.setClickable(true);
         tileRoot.setFocusable(true);
         int tilePadding = tileMargin / 2;
