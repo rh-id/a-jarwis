@@ -9,6 +9,7 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Matrix;
 import android.net.Uri;
+import android.os.Build;
 import android.provider.MediaStore;
 
 import androidx.annotation.RequiresPermission;
@@ -102,12 +103,23 @@ public class MediaHelper {
     }
 
     /**
-     * Generate and store the thumbnails of the inserted image.
-     * A thumbnail failure must not roll back the image insert,
+     * Generate and store the thumbnails of the inserted image on API 28 and
+     * below, where legacy gallery apps may still consult the thumbnails
+     * table. On API 29 and above this is a no-op: the thumbnails API is
+     * deprecated, MediaStore generates gallery thumbnails on demand, and
+     * {@link MediaStore.Images.Thumbnails#getThumbnail} may return null
+     * which previously caused a swallowed NPE escalated to the user as an
+     * error toast. A thumbnail failure must not roll back the image insert,
      * any failure here is only logged and swallowed.
      */
     @SuppressWarnings("deprecation")
     private void insertThumbnail(ContentResolver cr, Uri url) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            // API 29+: MediaStore generates gallery thumbnails on demand and
+            // the deprecated thumbnails table is no longer written by the
+            // system, skip the legacy thumbnail work.
+            return;
+        }
         try {
             long id = ContentUris.parseId(url);
             // Wait until MINI_KIND thumbnail is generated.
