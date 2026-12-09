@@ -1,8 +1,19 @@
 La potenza dell'IA nel palmo delle tue mani!
 
-Questa è un'app di utilità con IA per dispositivi Android: usa un modello di IA direttamente sul dispositivo per aiutarti a svolgere varie attività.
+Jarwis è un'app di utilità fotografica che esegue modelli di IA direttamente sul tuo dispositivo Android. Ogni foto viene elaborata al 100% sul dispositivo: le tue immagini non lasciano mai il telefono. Niente cloud, niente account, niente upload.
 
 Funzionalità attuali:
 <ul>
-  <li>Per i file immagine: rileva i volti delle persone e aggiunge un effetto sfocato, poi esporta l'immagine nella galleria</li>
+  <li><b>Sfoca i volti</b> — rileva i volti nelle tue foto e sfocali per una protezione immediata della privacy</li>
+  <li><b>Applica Neural Style Transfer</b> — trasforma le tue foto in opere d'arte con 5 stili neurali integrati: Mosaic, Candy, Rain Princess, Udnie e Pointilism</li>
+  <li><b>Modalità Ritratto</b> — la segmentazione del ritratto sfoca lo sfondo per un effetto bokeh naturale</li>
+  <li><b>Magic Eraser</b> — dipingi sopra un oggetto e rimuovilo dalla foto con l'inpainting IA (LaMa)</li>
+  <li><b>Rilevatore di immagini IA</b> — stima quanto è probabile che un'immagine sia stata generata con l'IA, tramite un classificatore sul dispositivo</li>
+  <li><b>Ripristino foto</b> — riduce sfocatura e rumore delle vecchie foto (NAFNet) e le ingrandisce con l'upscale 4× (super risoluzione Swin2SR)</li>
+  <li><b>Lens Blur</b> — bokeh sensibile alla profondità: un modello di profondità monoculare (Depth Anything V2) sfoca progressivamente i soggetti lontani mentre quelli vicini restano nitidi</li>
+  <li><b>Rimuovi sfondo</b> — ritaglia il soggetto di qualsiasi foto con la segmentazione IA (IS-Net) ed esporta un PNG trasparente</li>
+  <li><b>Censura i codici QR</b> — rileva i codici QR nelle tue immagini e censurali con una sfocatura</li>
+  <li><b>Scansiona i codici QR</b> — scansiona codici QR in tempo reale con la fotocamera o da una foto esistente</li>
 </ul>
+
+Come funziona: i modelli di IA non sono inclusi nell'app. Ogni funzione scarica il modello necessario al primo utilizzo, così i download restano piccoli e ottieni solo ciò che usi davvero. Ogni modello è verificato tramite checksum e, dopo il download, tutto funziona completamente offline. Jarwis è gratuito e open source (github.com/rh-id/a-jarwis) e supporta Android 5.0 e versioni successive.

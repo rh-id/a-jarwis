@@ -1,8 +1,19 @@
 La puissance de l'IA dans la paume de vos mains !
 
-Il s'agit d'une application utilitaire d'IA pour appareil Android, qui utilise un modèle d'IA directement sur l'appareil pour vous aider à accomplir des tâches.
+Jarwis est une application photo qui exécute des modèles d'IA directement sur votre appareil Android. Chaque photo est traitée à 100 % sur l'appareil — vos images ne quittent jamais votre téléphone. Pas de cloud, pas de compte, pas de téléversement.
 
 Fonctionnalités actuelles :
 <ul>
-  <li>Pour les fichiers image : détecter les visages des personnes et ajouter un effet de flou, puis exporter l'image vers la galerie</li>
+  <li><b>Flouter les visages</b> — détectez les visages sur vos photos et floutez-les pour une protection immédiate de votre vie privée</li>
+  <li><b>Transfert de style neuronal</b> — transformez vos photos en œuvres d'art avec 5 styles neuronaux intégrés : Mosaic, Candy, Rain Princess, Udnie et Pointilism</li>
+  <li><b>Mode Portrait</b> — la segmentation de portrait floute l'arrière-plan pour un bokeh naturel</li>
+  <li><b>Magic Eraser</b> — tracez un trait sur un objet et supprimez-le de la photo grâce à l'inpainting par IA (LaMa)</li>
+  <li><b>Détecteur d'images IA</b> — estimez la probabilité qu'une image ait été générée par IA, avec un classificateur exécuté sur l'appareil</li>
+  <li><b>Restauration photo</b> — défloutez et débruitez vos anciennes photos (NAFNet) et agrandissez-les avec un agrandissement 4× (Swin2SR)</li>
+  <li><b>Lens Blur</b> — bokeh sensible à la profondeur : un modèle de profondeur monoculaire (Depth Anything V2) floute progressivement les zones éloignées tandis que le premier plan reste net</li>
+  <li><b>Suppression d'arrière-plan</b> — détournez le sujet de n'importe quelle photo grâce à la segmentation par IA (IS-Net) et exportez un PNG transparent</li>
+  <li><b>Censurer les codes QR</b> — détectez les codes QR dans vos images et censurez-les avec un flou</li>
+  <li><b>Scanner les codes QR</b> — scannez les codes QR en direct avec l'appareil photo ou depuis une photo existante</li>
 </ul>
+
+Comment ça marche : les modèles d'IA ne sont pas intégrés à l'application. Chaque fonctionnalité télécharge le modèle dont elle a besoin lors de la première utilisation : les téléchargements restent légers et vous ne récupérez que ce que vous utilisez réellement. Chaque modèle est vérifié par somme de contrôle et, une fois téléchargé, tout fonctionne entièrement hors ligne. Jarwis est gratuit et open source (github.com/rh-id/a-jarwis) et prend en charge Android 5.0 et versions ultérieures.

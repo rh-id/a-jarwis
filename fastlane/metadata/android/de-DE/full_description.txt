@@ -1,8 +1,19 @@
 Die Kraft von KI in deinen Händen!
 
-Dies ist eine KI-Utility-App für Android-Geräte. Sie nutzt KI-Modelle direkt auf dem Gerät, um bei verschiedenen Aufgaben zu helfen.
+Jarwis ist eine Foto-Utility-App, die KI-Modelle direkt auf deinem Android-Gerät ausführt. Jedes Foto wird zu 100 % auf dem Gerät verarbeitet — deine Bilder verlassen dein Telefon nie. Keine Cloud, kein Konto, keine Uploads.
 
 Aktuelle Funktionen:
 <ul>
-  <li>Für Bilddateien: Gesichter von Personen erkennen und einen Weichzeichnungseffekt hinzufügen, dann das Bild in die Galerie exportieren</li>
+  <li><b>Gesichter unkenntlich machen</b> — Gesichter auf deinen Fotos erkennen und verwischen, für sofortigen Privatsphäre-Schutz</li>
+  <li><b>Neural Style Transfer anwenden</b> — verwandle deine Fotos mit 5 integrierten neuronalen Stilen in Kunstwerke: Mosaic, Candy, Rain Princess, Udnie und Pointilism</li>
+  <li><b>Porträtmodus</b> — Porträt-Segmentierung verwischt den Hintergrund für einen natürlichen Bokeh-Look</li>
+  <li><b>Magic Eraser</b> — male über ein beliebiges Objekt und entferne es mithilfe von KI-Inpainting (LaMa) aus dem Foto</li>
+  <li><b>KI-Bild-Erkennung</b> — schätze, wie wahrscheinlich ein Bild KI-generiert ist, mit einem Klassifikator direkt auf dem Gerät</li>
+  <li><b>Fotos reparieren</b> — alte Fotos entschärfen und entrauschen (NAFNet) und sie mit 4-facher Hochskalierung vergrößern (Swin2SR)</li>
+  <li><b>Lens Blur</b> — tiefenbewusstes Bokeh: ein monokulares Tiefenmodell (Depth Anything V2) verwischt ferne Bildbereiche stufenlos, während nahe Bereiche scharf bleiben</li>
+  <li><b>Hintergrund entfernen</b> — schneide das Motiv eines beliebigen Fotos per KI-Segmentierung (IS-Net) aus und exportiere ein transparentes PNG</li>
+  <li><b>QR-Codes zensieren</b> — QR-Codes auf deinen Bildern erkennen und mit einem Blur unkenntlich machen</li>
+  <li><b>QR-Codes scannen</b> — QR-Codes live mit der Kamera scannen oder aus einem vorhandenen Foto</li>
 </ul>
+
+So funktioniert es: KI-Modelle sind nicht in der App enthalten. Jede Funktion lädt das benötigte Modell beim ersten Gebrauch herunter — die Downloads bleiben klein und du bekommst nur, was du wirklich verwendest. Jedes Modell wird per Prüfsumme verifiziert, und nach dem Download funktioniert alles vollständig offline. Jarwis ist frei und Open Source (github.com/rh-id/a-jarwis) und unterstützt Android 5.0 und höher.

@@ -1,8 +1,19 @@
 Kraften i AI i hånden din!
 
-Dette er en AI-verktøyapp for Android-enheter som bruker AI-modeller direkte på enheten for å hjelpe deg med ulike oppgaver.
+Jarwis er en fotoverktøyapp som kjører AI-modeller rett på Android-enheten din. Hvert bilde behandles 100 % på enheten — bildene dine forlater aldri telefonen. Ingen sky, ingen konto, ingen opplasting.
 
 Nåværende funksjoner:
 <ul>
-  <li>For bildefiler: oppdager folks ansikter og legger til uskarphetseffekt, og eksporterer bildet til galleriet</li>
+  <li><b>Slør ansikter</b> — oppdager ansikter i bildene dine og slører dem for umiddelbar personvernbeskyttelse</li>
+  <li><b>Bruk nevral stiloverføring</b> — gjør bildene dine til kunst med 5 innebygde nevrale stiler: Mosaic, Candy, Rain Princess, Udnie og Pointilism</li>
+  <li><b>Portrettmodus</b> — portrettsegmentering slører bakgrunnen for en naturlig bokeh-effekt</li>
+  <li><b>Magic Eraser</b> — mal over et objekt og fjern det fra bildet med AI-inpainting (LaMa)</li>
+  <li><b>AI-bildedetektor</b> — estimer hvor sannsynlig det er at et bilde er AI-generert, med en klassifikator på enheten</li>
+  <li><b>Gjenopprett bilder</b> — fjern uskarphet og støy fra gamle bilder (NAFNet) og oppskaler dem 4× (Swin2SR superoppløsning)</li>
+  <li><b>Lens Blur</b> — dybdebevisst bokeh: en monokulær dybdemodell (Depth Anything V2) slører fjernt innhold gradvis mens det nære holder seg skarpt</li>
+  <li><b>Fjern bakgrunn</b> — klipp ut motivet i ethvert bilde med AI-segmentering (IS-Net) og eksporter en gjennomsiktig PNG</li>
+  <li><b>Sensurer QR-koder</b> — oppdager QR-koder i bildene dine og sensurerer dem med slør</li>
+  <li><b>Skann QR-koder</b> — skann QR-koder direkte med kameraet eller fra et eksisterende bilde</li>
 </ul>
+
+Slik fungerer det: AI-modeller følger ikke med appen. Hver funksjon laster ned modellen den trenger første gang du bruker den, så nedlastingene forblir små og du får bare det du faktisk bruker. Hver modell verifiseres med sjekksum, og etter nedlastingen fungerer alt helt offline. Jarwis er gratis og åpen kildekode (github.com/rh-id/a-jarwis) og støtter Android 5.0 og nyere.

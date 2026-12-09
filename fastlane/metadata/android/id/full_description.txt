@@ -1,8 +1,19 @@
 Kekuatan AI di genggaman tangan Anda!
 
-Ini adalah aplikasi utilitas AI untuk perangkat Android, yang menggunakan model AI langsung di perangkat untuk membantu menyelesaikan berbagai tugas.
+Jarwis adalah aplikasi utilitas foto yang menjalankan model AI langsung di perangkat Android Anda. Setiap foto diproses 100% di perangkat — foto Anda tidak pernah meninggalkan ponsel. Tanpa cloud, tanpa akun, tanpa unggahan.
 
 Fitur saat ini:
 <ul>
-  <li>Untuk berkas gambar: mendeteksi wajah orang dan menambahkan efek buram, lalu mengekspor gambar ke galeri</li>
+  <li><b>Blur Wajah</b> — deteksi wajah di foto Anda dan buramkan untuk penyamaran privasi seketika</li>
+  <li><b>Terapkan Neural Style Transfer</b> — ubah foto Anda menjadi karya seni dengan 5 gaya saraf bawaan: Mosaic, Candy, Rain Princess, Udnie, dan Pointilism</li>
+  <li><b>Mode Potret</b> — segmentasi potret mengaburkan latar belakang untuk efek bokeh alami</li>
+  <li><b>Magic Eraser</b> — sapukan kuas di atas objek apa pun dan hapus dari foto dengan inpainting AI (LaMa)</li>
+  <li><b>Detektor Gambar AI</b> — perkirakan seberapa besar kemungkinan sebuah gambar dibuat oleh AI, dengan klasifikator di perangkat</li>
+  <li><b>Pulihkan Foto</b> — pertajam dan kurangi noise foto lama (NAFNet) serta perbesar 4× (super resolusi Swin2SR)</li>
+  <li><b>Lens Blur</b> — bokeh sadar kedalaman: model kedalaman monokuler (Depth Anything V2) mengaburkan konten yang jauh secara bertahap sementara yang dekat tetap tajam</li>
+  <li><b>Hapus Latar Belakang</b> — potong subjek foto apa pun dengan segmentasi subjek AI (IS-Net) dan ekspor PNG transparan</li>
+  <li><b>Sensor Kode QR</b> — deteksi kode QR di gambar Anda dan sensor dengan blur</li>
+  <li><b>Pindai Kode QR</b> — pindai kode QR secara langsung dengan kamera atau dari foto yang sudah ada</li>
 </ul>
+
+Cara kerjanya: model AI tidak disertakan dalam aplikasi. Setiap fitur mengunduh model yang dibutuhkan saat pertama kali digunakan, sehingga unduhan tetap kecil dan Anda hanya mendapatkan yang benar-benar dipakai. Setiap model diverifikasi dengan checksum, dan setelah diunduh semuanya berfungsi sepenuhnya offline. Jarwis gratis dan open source (github.com/rh-id/a-jarwis) serta mendukung Android 5.0 ke atas.

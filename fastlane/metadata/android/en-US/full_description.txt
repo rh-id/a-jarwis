@@ -1,8 +1,19 @@
-The power of AI in the palm of my hands!
+The power of AI in the palm of your hands!
 
-This is AI utility app for Android device, it basically uses AI model directly on-device to help on performing some tasks.
+Jarwis is a photo utility app that runs AI models directly on your Android device. Every photo is processed 100% on-device — your pictures never leave your phone. No cloud, no account, no uploads.
 
 Current features:
 <ul>
-  <li>For image files: Detect and add blur effect on people face and export the image to gallery</li>
+  <li><b>Blur Face</b> — detect faces in your photos and blur them for instant privacy redaction</li>
+  <li><b>Apply Neural Style Transfer</b> — turn your photos into art with 5 built-in neural styles: Mosaic, Candy, Rain Princess, Udnie and Pointilism</li>
+  <li><b>Portrait Mode</b> — portrait segmentation blurs the background for a natural bokeh look</li>
+  <li><b>Magic Eraser</b> — brush over any object and remove it from the photo with AI inpainting (LaMa)</li>
+  <li><b>AI Image Detector</b> — estimate how likely an image was AI-generated, with an on-device classifier</li>
+  <li><b>Photo Restore</b> — deblur and denoise old photos (NAFNet) and enlarge them with 4× upscale (Swin2SR super resolution)</li>
+  <li><b>Lens Blur</b> — depth-aware bokeh: a monocular depth model (Depth Anything V2) blurs far content progressively while near content stays sharp</li>
+  <li><b>Remove Background</b> — cut out the subject of any photo with AI subject segmentation (IS-Net) and export a transparent PNG</li>
+  <li><b>Censor QR Codes</b> — detect QR codes in your images and censor them with a blur</li>
+  <li><b>Scan QR Codes</b> — scan QR codes live with the camera or from an existing photo</li>
 </ul>
+
+How it works: AI models are not bundled with the app. Each feature downloads the model it needs the first time you use it, so downloads stay small and you only get what you actually use. Every model is verified with a checksum, and after the download everything works fully offline. Jarwis is free and open source (github.com/rh-id/a-jarwis) and supports Android 5.0 and up.

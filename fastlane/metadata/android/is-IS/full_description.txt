@@ -1,8 +1,19 @@
 Kraftur gervigreindar í lófa þínum!
 
-Þetta er gervigreindarforrit fyrir Android-tæki, sem notar AI-líkan beint á tækinu til að hjálpa við ýmis verkefni.
+Jarwis er myndaverkfæraforrit sem keyrir gervigreindarlíkön beint á Android-tækinu þínu. Hver mynd er unnin 100% á tækinu — myndirnar þínar fara aldrei úr símanum. Engin skýþjónusta, enginn notandareikningur, engar upphleðslur.
 
 Núverandi eiginleikar:
 <ul>
-  <li>Fyrir myndskrár: greina andlit fólks og bæta við móðunaráhrifum, og flytja myndina út í myndasafn</li>
+  <li><b>Móða andlit</b> — greina andlit á myndunum þínum og bæta við móðun til tafarlegrar persónuverndar</li>
+  <li><b>Neural Style Transfer</b> — breyttu myndunum þínum í listaverk með fimm innbyggðum taugastílum: Mosaic, Candy, Rain Princess, Udnie og Pointilism</li>
+  <li><b>Portrettstilling</b> — persónugreining gerir bakgrunninn óskarpa fyrir náttúrulegt bokeh</li>
+  <li><b>Magic Eraser</b> — strjúktu yfir hlut og fjarlægðu hann úr myndinni með AI-inpainting (LaMa)</li>
+  <li><b>AI-myndagreinir</b> — metið hversu líklegt er að myndin sé búin til með gervigreind, með flokkara beint á tækinu</li>
+  <li><b>Endurheimta myndir</b> — gerðu gamlar myndir skarpari og hreinni (NAFNet) og stækkaðu þær 4× (Swin2SR)</li>
+  <li><b>Lens Blur</b> — dýptartengdur bokeh: dýptarlíkan (Depth Anything V2) gerir fjarlægt efni smám saman óskarpt á meðan nálægt efni helst skarpt</li>
+  <li><b>Fjarlægja bakgrunn</b> — klippdu viðfangsefnið úr hverri mynd með AI-segmentun (IS-Net) og vistaðu útkomuna sem PNG með gagnsæi</li>
+  <li><b>Fela QR-kóða</b> — greindu QR-kóða á myndunum þínum og gerðu þá ólæsilega með móðun</li>
+  <li><b>Skanna QR-kóða</b> — skannaðu QR-kóða beint með myndavélinni eða úr fyrirliggjandi mynd</li>
 </ul>
+
+Hvernig þetta virkar: gervigreindarlíkönum er ekki pakkað með forritinu. Hver eiginleiki hleður niður líkaninu sem hann þarf í fyrsta skiptið sem þú notar hann, svo niðurhalin eru lítil og þú getur sótt aðeins það sem þú notar í raun. Hvert líkan er staðfest með prófsummu og eftir niðurhalið virkar allt alveg án nettengingar. Jarwis er ókeypis og opinn hugbúnaður (github.com/rh-id/a-jarwis) og styður Android 5.0 og nýrri.

@@ -1,8 +1,19 @@
 Tehisintellekti jõud sinu kätes!
 
-See on Androidi seadmete tehisintellekti rakendus, mis kasutab AI-mudelit otse seadmes, et aidata ülesannete täitmisel.
+Jarwis on fototööriistade rakendus, mis käitab AI-mudeleid otse sinu Androidi seadmes. Iga foto töödeldakse 100% seadmes — sinu pildid ei lahku kunagi telefonist. Ei pilve, ei kontot, ei üleslaadimisi.
 
 Praegused funktsioonid:
 <ul>
-  <li>Pildifailide puhul: inimese näo tuvastamine ja hägustamise efekti lisamine ning pildi eksportimine galeriisse</li>
+  <li><b>Nägude hägustamine</b> — tuvasta fotodel näod ja hägusta need kohese privaatsuskaitse jaoks</li>
+  <li><b>Neuraalse stiili ülekandmine</b> — muuda oma fotod kunstiteosteks 5 sisseehitatud närvistiiliga: Mosaic, Candy, Rain Princess, Udnie ja Pointilism</li>
+  <li><b>Portreerežiim</b> — portreesegmentimine hägustab tausta loomuliku bokehi efekti jaoks</li>
+  <li><b>Võlukustutaja</b> — tõmba joon mis tahes objekti üle ja eemalda selle fotolt AI-inpaintingiga (LaMa)</li>
+  <li><b>AI-pildi tuvastaja</b> — hinda, kui tõenäoliselt on pilt AI-ga loodud, seadmesisese klassifikaatoriga</li>
+  <li><b>Foto taastamine</b> — muuda vanad fotod teravamaks ja vähenda müra (NAFNet) ning suurenda pilti 4-kordselt (Swin2SR superresolutsioon)</li>
+  <li><b>Läätse hägustus</b> — sügavusteadlik bokeh: monokulaarne sügavusmudel (Depth Anything V2) hägustab kaugemat sisu järk-järgult, samal ajal kui lähemal olev jääb teravaks</li>
+  <li><b>Tausta eemaldamine</b> — lõika mis tahes foto põhisisu välja AI-segmentimisega (IS-Net) ja ekspordi läbipaistev PNG</li>
+  <li><b>QR-koodide tsenseerimine</b> — tuvasta QR-koodid oma piltidel ja tsenseeri need hägustusega</li>
+  <li><b>QR-koodide skannimine</b> — skanni QR-koode kaameraga reaalajas või olemasolevast fotost</li>
 </ul>
+
+Kuidas see töötab: AI-mudelid ei ole rakendusega kaasas. Iga funktsioon laadib vajaliku mudeli alla esmakasutusel, nii et allalaadimised jäävad väikesteks ja saad ainult seda, mida tegelikult kasutad. Iga mudel kontrollitakse kontrollsumma abil, ja pärast allalaadimist töötab kõik täielikult võrguühenduseta. Jarwis on tasuta ja avatud lähtekoodiga (github.com/rh-id/a-jarwis) ning toetab Android 5.0 ja uuemaid versioone.

@@ -1,8 +1,19 @@
 Krafta i AI i handa di!
 
-Dette er ein AI-verktøyapp for Android-einingar som brukar AI-modellar direkte på eininga for å hjelpe deg med ulike oppgåver.
+Jarwis er eit fotoverktøyprogram som køyrer AI-modellar rett på Android-eininga di. Kvart bilete blir handsama 100 % på eininga — bileta dine forlet aldri telefonen. Ingen skylagring, ingen konto, ingen opplasting.
 
 Noverande funksjonar:
 <ul>
-  <li>For biletfiler: oppdagar folks ansikt og legg til uskarpeffekt, og eksporterer biletet til galleriet</li>
+  <li><b>Slør ansikt</b> — finn ansikt i bileta dine og slør dei for umiddelbar personvernbeskytting</li>
+  <li><b>Bruk nevral stiloverføring</b> — gjer bileta dine til kunst med 5 innebygde nevrale stilar: Mosaic, Candy, Rain Princess, Udnie og Pointilism</li>
+  <li><b>Portrettmodus</b> — portrettsegmentering slører bakgrunnen for ein naturleg bokeh-effekt</li>
+  <li><b>Magic Eraser</b> — mål over ein gjenstand og fjern han frå biletet med AI-inpainting (LaMa)</li>
+  <li><b>AI-bildedetektor</b> — vurder kor sannsynleg det er at eit bilete er AI-generert, med ein klassifikator på eininga</li>
+  <li><b>Forbetra bilete</b> — fjern uskarpleik og støy frå gamle bilete (NAFNet) og oppskaler dei 4× (Swin2SR)</li>
+  <li><b>Lens Blur</b> — djupnebevisst bokeh: ein monokulær djupnemodell (Depth Anything V2) slører fjernt innhald gradvis medan det nærme held seg skarpt</li>
+  <li><b>Fjern bakgrunn</b> — klipp ut motivet i kva som helst bilete med AI-segmentering (IS-Net) og eksporter ein gjennomsiktig PNG</li>
+  <li><b>Sensurer QR-kodar</b> — finn QR-kodar i bileta dine og sensurer dei med slør</li>
+  <li><b>Skann QR-kodar</b> — skann QR-kodar direkte med kameraet eller frå eit bilete du allereie har</li>
 </ul>
+
+Slik fungerer det: AI-modellar følgjer ikkje med appen. Kvar funksjon lastar ned modellen sin første gongen du brukar han, slik at nedlastingane held seg små og du får berre det du faktisk brukar. Kvar modell blir stadfesta med sjekksum, og etter nedlastinga fungerer alt heilt offline. Jarwis er gratis og open kjeldekode (github.com/rh-id/a-jarwis) og støttar Android 5.0 og nyare.

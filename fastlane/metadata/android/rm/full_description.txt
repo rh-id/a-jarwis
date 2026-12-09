@@ -1,8 +1,19 @@
 La forza da l'AI en tes mauns!
 
-Quai è ina app da utilitad cun AI per apparats Android, che utilisescha in model AI directamain sin l'apparat per gidar a far differentas incumbensas.
+Jarwis è ina app da utilitad per fotos che executa models AI directamain sin tes apparat Android. Mintga imagi vegn elavurada 100% sin l'apparat — tes maletgs restan adina sin tes telefonin. Nagin cloud, nagin conto, naginas transferschas.
 
 Funcziuns actualas:
 <ul>
-  <li>Per datotecas d'imagi: detectar las fatschas da las persunas e agiuntar in effect da nebulisaziun, ed exportar l'imagi en la galeria</li>
+  <li><b>Nebulisaziun da fatschas</b> — detectar fatschas sin tes fotos e las nebulisar per ina protecziun immediata da la sfera privata</li>
+  <li><b>Applihar Neural Style Transfer</b> — transfurmar tes fotos en ovras d'art cun 5 stils neural integrads: Mosaic, Candy, Rain Princess, Udnie e Pointilism</li>
+  <li><b>Modus da ritratg</b> — la segmentaziun da ritratschs nebulisescha il fund per in effect bokeh natiral</li>
+  <li><b>Magic Eraser</b> — tschentar in tratg sur in object ed elimitar quel da la foto cun inpainting AI (LaMa)</li>
+  <li><b>Detectur d'imagis AI</b> — stimar quant probabel ch'in imagi è generà dad AI, cun in classificatur directamain sin l'apparat</li>
+  <li><b>Restaurar fotos</b> — rendair veglias fotos pli nitidas e reducir la nebulisaziun ed il ruider (NAFNet) ed engrondir ellas 4× (Swin2SR)</li>
+  <li><b>Lens Blur</b> — bokeh tenor la profunditad: in model da profunditad monoculare (Depth Anything V2) nebulisescha parts lontanas pli e pli, entant che parts vischinas restan nitidas</li>
+  <li><b>Eliminar il fund</b> — ritagliar or il motiv da cada imagi cun segmentaziun AI (IS-Net) ed exportar in PNG transparent</li>
+  <li><b>Censurar codes QR</b> — detectar codes QR sin tes imagis e censurar els cun ina nebulisaziun</li>
+  <li><b>Scannar codes QR</b> — scannar codes QR directamain cun la camera u dad ina foto existenta</li>
 </ul>
+
+Co che funcziuna: models AI vegnan betg cumpigliads cun l'app. Mintga funcziun telechargia il model necessari l'emprima giada che ti la duvras, uschè ch'ils telechargiaments restan pitschens e ti survegn mo quai che ti utiliszas propi. Mintga model vegn verifitgà cun ina summa da controlla e suenter il telechargiament funcziuna tut cumplettamain offline. Jarwis è gratuit ed open source (github.com/rh-id/a-jarwis) e sustegna Android 5.0 u pli nov.
