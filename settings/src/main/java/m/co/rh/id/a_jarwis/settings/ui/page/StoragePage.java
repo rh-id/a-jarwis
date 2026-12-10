@@ -735,7 +735,11 @@ public class StoragePage extends StatefulView<Activity> implements RequireCompon
     /**
      * Clear the app cache on the io scheduler (the logger file plus every
      * temp file under the FileHelper tmp root — deleteTempFiles with an
-     * empty prefix matches every temp file name), then reload
+     * empty prefix matches every temp file name), then reload. Any editor
+     * session still open in the navigator stack loses its temp source
+     * copies — its save/share fails until the user re-picks the images;
+     * accepted because the user explicitly requested the wipe (the same
+     * semantics as the system "Clear cache")
      */
     private void clearAppCache() {
         mRxDisposer.add("clearAppCache",
