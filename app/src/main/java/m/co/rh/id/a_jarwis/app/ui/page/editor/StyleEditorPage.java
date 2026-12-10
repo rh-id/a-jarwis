@@ -32,6 +32,8 @@ import java.io.IOException;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 
@@ -313,13 +315,17 @@ public class StyleEditorPage extends StatefulView<Activity> implements RequireCo
         // images are re-loaded, the loaded ones keep their persisted file uris
         // and the subscription above re-decodes their preview without re-loading
         startInitialLoad(mEditorState.getValue());
-        // best effort purge of the temp files left over by previous sessions,
-        // only files older than the cutoff are deleted so a restored session
-        // keeps the source copies its snapshot points to
+        // best effort purge of the temp files left over by previous
+        // sessions: only files older than the cutoff are deleted AND the
+        // live session's own files (the source copies of a restored
+        // session) are excluded — a restored session keeps the temp files
+        // its snapshot points to even when they are older than the cutoff
+        Set<String> protectedPaths =
+                collectProtectedPaths(mEditorState.getValue());
         mRxDisposer.add("createView_purgeTempFiles", Single.fromCallable(() -> {
                     long maxAgeMillis = TimeUnit.HOURS.toMillis(1);
-                    mFileHelper.deleteTempFiles(EDITOR_SOURCE_PREFIX, maxAgeMillis);
-                    mFileHelper.deleteTempFiles(SHARE_FILE_PREFIX, maxAgeMillis);
+                    mFileHelper.deleteTempFiles(EDITOR_SOURCE_PREFIX, maxAgeMillis, protectedPaths);
+                    mFileHelper.deleteTempFiles(SHARE_FILE_PREFIX, maxAgeMillis, protectedPaths);
                     return true;
                 })
                 .subscribeOn(Schedulers.from(mExecutorService))
@@ -327,6 +333,28 @@ public class StyleEditorPage extends StatefulView<Activity> implements RequireCo
                     // any failure is ignored
                 }));
         return rootView;
+    }
+
+    /**
+     * Absolute paths of the live session's own temp files (the source
+     * copies of the picked images), protected from the aged purge on
+     * page creation
+     */
+    private Set<String> collectProtectedPaths(EditorState editorState) {
+        Set<String> protectedPaths = new HashSet<>();
+        if (editorState == null) {
+            return protectedPaths;
+        }
+        for (String uri : editorState.mUris) {
+            if (uri == null) {
+                continue;
+            }
+            Uri parsed = Uri.parse(uri);
+            if ("file".equals(parsed.getScheme())) {
+                protectedPaths.add(parsed.getPath());
+            }
+        }
+        return protectedPaths;
     }
 
     @Override

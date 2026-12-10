@@ -17,6 +17,8 @@ import java.io.File;
 import java.io.IOException;
 import java.io.Serializable;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 
@@ -271,13 +273,17 @@ public class BackgroundRemovalEditorPage extends StatefulView<Activity> implemen
         // goes straight to the display pipeline (the engine mask cache is
         // empty then, the display re-segments just in time)
         startSegmentation(mEditorState.getValue());
-        // best effort purge of the temp files left over by previous sessions,
-        // only files older than the cutoff are deleted so a restored session
-        // keeps the source copies its snapshot points to
+        // best effort purge of the temp files left over by previous
+        // sessions: only files older than the cutoff are deleted AND the
+        // live session's own files (the source copy of a restored
+        // session) are excluded — a restored session keeps the temp files
+        // its snapshot points to even when they are older than the cutoff
+        Set<String> protectedPaths =
+                collectProtectedPaths(mEditorState.getValue());
         mRxDisposer.add("createView_purgeTempFiles", Single.fromCallable(() -> {
                     long maxAgeMillis = TimeUnit.HOURS.toMillis(1);
-                    mFileHelper.deleteTempFiles(EDITOR_SOURCE_PREFIX, maxAgeMillis);
-                    mFileHelper.deleteTempFiles(SHARE_FILE_PREFIX, maxAgeMillis);
+                    mFileHelper.deleteTempFiles(EDITOR_SOURCE_PREFIX, maxAgeMillis, protectedPaths);
+                    mFileHelper.deleteTempFiles(SHARE_FILE_PREFIX, maxAgeMillis, protectedPaths);
                     return true;
                 })
                 .subscribeOn(Schedulers.from(mExecutorService))
@@ -285,6 +291,22 @@ public class BackgroundRemovalEditorPage extends StatefulView<Activity> implemen
                     // any failure is ignored
                 }));
         return rootView;
+    }
+
+    /**
+     * Absolute path of the live session's own temp file (the source copy
+     * of the picked image), protected from the aged purge on page creation
+     */
+    private Set<String> collectProtectedPaths(EditorState editorState) {
+        Set<String> protectedPaths = new HashSet<>();
+        if (editorState == null || editorState.mSourceUri == null) {
+            return protectedPaths;
+        }
+        Uri sourceUri = Uri.parse(editorState.mSourceUri);
+        if ("file".equals(sourceUri.getScheme())) {
+            protectedPaths.add(sourceUri.getPath());
+        }
+        return protectedPaths;
     }
 
     @Override
@@ -520,11 +542,13 @@ public class BackgroundRemovalEditorPage extends StatefulView<Activity> implemen
                 .subscribe((resultCache, throwable) -> {
                     mProgressDialog.hide();
                     if (throwable != null) {
-                        // a failed composite must not crash: keep the editor
-                        // usable (the retry happens on the next display pass)
+                        // a failed composite (typically the decode of a
+                        // source temp file that no longer exists) must not
+                        // crash: keep the editor usable (the retry happens
+                        // on the next display pass)
                         mLogger.e(TAG, throwable.getMessage(), throwable);
                         Toast.makeText(activity,
-                                R.string.error_insufficient_memory,
+                                R.string.failed_to_load_image,
                                 Toast.LENGTH_LONG).show();
                         return;
                     }
