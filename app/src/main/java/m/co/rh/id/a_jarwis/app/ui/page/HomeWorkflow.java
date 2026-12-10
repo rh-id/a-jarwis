@@ -169,7 +169,7 @@ class HomeWorkflow implements Serializable {
 
     private void requestWriteExternalStoragePermission(ContinueAction continueAction, int requestCode) {
         Activity activity = mNavigator.getActivity();
-        if (android.os.Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2
+        if (android.os.Build.VERSION.SDK_INT <= Build.VERSION_CODES.P
                 && ActivityCompat.checkSelfPermission(activity, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
             ActivityCompat.requestPermissions(activity, new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, requestCode);
         } else {

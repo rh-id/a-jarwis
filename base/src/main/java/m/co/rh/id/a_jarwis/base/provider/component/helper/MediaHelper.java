@@ -1,7 +1,5 @@
 package m.co.rh.id.a_jarwis.base.provider.component.helper;
 
-import static android.Manifest.permission.WRITE_EXTERNAL_STORAGE;
-
 import android.content.ContentResolver;
 import android.content.ContentUris;
 import android.content.ContentValues;
@@ -11,8 +9,6 @@ import android.graphics.Matrix;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.MediaStore;
-
-import androidx.annotation.RequiresPermission;
 
 import java.io.OutputStream;
 import java.util.Locale;
@@ -31,7 +27,6 @@ public class MediaHelper {
         mLogger = provider.get(ILogger.class);
     }
 
-    @RequiresPermission(WRITE_EXTERNAL_STORAGE)
     public String insertImage(Bitmap source,
                               String title,
                               String description) {
@@ -55,7 +50,6 @@ public class MediaHelper {
      *                    {@link Bitmap.CompressFormat#PNG}
      * @return url string to the inserted image or null when failed
      */
-    @RequiresPermission(WRITE_EXTERNAL_STORAGE)
     public String insertImage(Bitmap source,
                               String title,
                               String description,
