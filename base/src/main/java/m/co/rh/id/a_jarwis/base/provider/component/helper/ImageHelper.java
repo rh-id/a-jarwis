@@ -224,7 +224,7 @@ public class ImageHelper {
 
     /**
      * Decode the effective dimension of the image referenced by the given URI
-     * (EXIF rotation applied) without loading the bitmap into memory.
+     * (EXIF orientation applied) without loading the bitmap into memory.
      *
      * @param content uri of the image
      * @return int array of the effective {width, height}
@@ -236,8 +236,11 @@ public class ImageHelper {
         decodeBounds(content, options);
         int width = options.outWidth;
         int height = options.outHeight;
-        int rotation = readExifRotation(content);
-        if (rotation == 90 || rotation == 270) {
+        int exifOrientation = readExifOrientation(content);
+        if (exifOrientation == ExifInterface.ORIENTATION_TRANSPOSE
+                || exifOrientation == ExifInterface.ORIENTATION_ROTATE_90
+                || exifOrientation == ExifInterface.ORIENTATION_TRANSVERSE
+                || exifOrientation == ExifInterface.ORIENTATION_ROTATE_270) {
             int temp = width;
             width = height;
             height = temp;
@@ -251,7 +254,7 @@ public class ImageHelper {
      * what the user sees on the gallery.
      */
     private Bitmap decodeBitmapInternal(Uri content, BitmapFactory.Options bmOptions) throws IOException {
-        int rotation = readExifRotation(content);
+        int exifOrientation = readExifOrientation(content);
         Bitmap bitmap;
         try (ParcelFileDescriptor pfd = mAppContext.getContentResolver()
                 .openFileDescriptor(content, "r")) {
@@ -260,24 +263,54 @@ public class ImageHelper {
         if (bitmap == null) {
             throw new IOException("Failed to decode image: " + content);
         }
-        if (rotation != 0) {
-            Matrix matrix = new Matrix();
-            matrix.setRotate(rotation);
-            Bitmap rotatedBitmap = Bitmap.createBitmap(bitmap, 0, 0, bitmap.getWidth(),
-                    bitmap.getHeight(), matrix, true);
-            if (rotatedBitmap != bitmap) {
-                bitmap.recycle();
-            }
-            bitmap = rotatedBitmap;
+        // apply the EXIF orientation (a combination of rotation and mirroring)
+        // so the bitmap pixels match what the user sees on the gallery
+        Matrix matrix = new Matrix();
+        switch (exifOrientation) {
+            case ExifInterface.ORIENTATION_FLIP_HORIZONTAL:
+                matrix.setScale(-1, 1);
+                break;
+            case ExifInterface.ORIENTATION_ROTATE_180:
+                matrix.setRotate(180);
+                break;
+            case ExifInterface.ORIENTATION_FLIP_VERTICAL:
+                matrix.setRotate(180);
+                matrix.postScale(-1, 1);
+                break;
+            case ExifInterface.ORIENTATION_TRANSPOSE:
+                matrix.setRotate(90);
+                matrix.postScale(-1, 1);
+                break;
+            case ExifInterface.ORIENTATION_ROTATE_90:
+                matrix.setRotate(90);
+                break;
+            case ExifInterface.ORIENTATION_TRANSVERSE:
+                matrix.setRotate(270);
+                matrix.postScale(-1, 1);
+                break;
+            case ExifInterface.ORIENTATION_ROTATE_270:
+                matrix.setRotate(270);
+                break;
+            case ExifInterface.ORIENTATION_UNDEFINED:
+            case ExifInterface.ORIENTATION_NORMAL:
+            default:
+                // nothing to transform
+                return bitmap;
         }
-        return bitmap;
+        Bitmap orientedBitmap = Bitmap.createBitmap(bitmap, 0, 0, bitmap.getWidth(),
+                bitmap.getHeight(), matrix, true);
+        if (orientedBitmap != bitmap) {
+            bitmap.recycle();
+        }
+        return orientedBitmap;
     }
 
-    private int readExifRotation(Uri content) throws IOException {
+    private int readExifOrientation(Uri content) throws IOException {
         try (ParcelFileDescriptor pfd = mAppContext.getContentResolver()
                 .openFileDescriptor(content, "r")) {
             ExifInterface exifInterface = new ExifInterface(pfd.getFileDescriptor());
-            return getRotation(exifInterface);
+            return exifInterface.getAttributeInt(ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_UNDEFINED);
         }
     }
 
@@ -303,25 +336,5 @@ public class ImageHelper {
             inSampleSize *= 2;
         }
         return inSampleSize;
-    }
-
-    private int getRotation(ExifInterface exifInterface) {
-        int rotation = 0;
-        int exifRotation = exifInterface.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_UNDEFINED);
-
-        if (exifRotation != ExifInterface.ORIENTATION_UNDEFINED) {
-            switch (exifRotation) {
-                case ExifInterface.ORIENTATION_ROTATE_180:
-                    rotation = 180;
-                    break;
-                case ExifInterface.ORIENTATION_ROTATE_270:
-                    rotation = 270;
-                    break;
-                case ExifInterface.ORIENTATION_ROTATE_90:
-                    rotation = 90;
-                    break;
-            }
-        }
-        return rotation;
     }
 }
