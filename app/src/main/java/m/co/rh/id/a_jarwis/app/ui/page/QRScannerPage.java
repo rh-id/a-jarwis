@@ -48,7 +48,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -60,8 +59,8 @@ import m.co.rh.id.a_jarwis.R;
 import m.co.rh.id.a_jarwis.base.provider.IStatefulViewProvider;
 import m.co.rh.id.a_jarwis.base.provider.component.helper.ImageHelper;
 import m.co.rh.id.a_jarwis.base.rx.RxDisposer;
+import m.co.rh.id.a_jarwis.ml_engine.model.QRDecodeResult;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.QREngine;
-import m.co.rh.id.a_jarwis.ml_engine.provider.component.QrFrameDecoder;
 import m.co.rh.id.alogger.ILogger;
 import m.co.rh.id.anavigator.NavRoute;
 import m.co.rh.id.anavigator.StatefulView;
@@ -78,9 +77,9 @@ import m.co.rh.id.aprovider.Provider;
  * analyzed through a grayscale Mat, decoded codes are deduplicated into a
  * result list overlay. A secondary action scans picked images instead.
  */
-public class QrScannerPage extends StatefulView<Activity> implements RequireComponent<Provider>, NavOnBackPressed<Activity>, NavOnActivityResult<Activity> {
+public class QRScannerPage extends StatefulView<Activity> implements RequireComponent<Provider>, NavOnBackPressed<Activity>, NavOnActivityResult<Activity> {
 
-    private static final String TAG = "QrScannerPage";
+    private static final String TAG = "QRScannerPage";
 
     /**
      * Max dimension (longest side) of the decoded bitmap used for the
@@ -307,16 +306,21 @@ public class QrScannerPage extends StatefulView<Activity> implements RequireComp
 
     // camera runtime, never serialized
     /**
-     * Dedicated single-thread executor of the image analyzer, created on
-     * createView and shut down on dispose so no camera thread outlives the page
+     * Dedicated single-thread executor of the image analyzer, created in
+     * startCamera (from createView) and shut down on dispose so no camera
+     * thread outlives the page. It only needs FIFO-ordered shutdown for
+     * itself: the QR engine behind the analyzer is stateless (call-local
+     * Mats), so unlike the former frame decoder no in-flight-ordered native
+     * release is required on dispose
      */
     private transient ExecutorService mAnalyzerExecutor;
     private transient ProcessCameraProvider mCameraProvider;
     /**
-     * Frame decoder of the analyzer, owns the reusable rotation Mat (released
-     * on dispose through the analyzer executor, see below)
+     * QR engine facade of the ML module, provider-resolved in provideComponent.
+     * Stateless (no per-frame or per-page native state), so nothing here is
+     * released on dispose
      */
-    private transient QrFrameDecoder mFrameDecoder;
+    private transient QREngine mQrEngine;
     /**
      * Y plane byte buffer of the analyzer, reused across frames, reallocated
      * only when the frame plane layout grows
@@ -333,7 +337,7 @@ public class QrScannerPage extends StatefulView<Activity> implements RequireComp
      */
     private transient long mLastDecodeMillis;
 
-    public QrScannerPage() {
+    public QRScannerPage() {
         mScannerState = new SerialBehaviorSubject<>();
     }
 
@@ -345,6 +349,7 @@ public class QrScannerPage extends StatefulView<Activity> implements RequireComp
         mExecutorService = mSvProvider.get(ExecutorService.class);
         mRxDisposer = mSvProvider.get(RxDisposer.class);
         mImageHelper = mSvProvider.get(ImageHelper.class);
+        mQrEngine = mSvProvider.get(QREngine.class);
         mDecoding = new AtomicBoolean(false);
     }
 
@@ -419,33 +424,14 @@ public class QrScannerPage extends StatefulView<Activity> implements RequireComp
             }
             mCameraProvider = null;
         }
-        QrFrameDecoder frameDecoder = mFrameDecoder;
-        mFrameDecoder = null;
         if (mAnalyzerExecutor != null) {
-            if (frameDecoder != null) {
-                try {
-                    // release the decoder on the analyzer thread itself so it
-                    // strictly happens after any in-flight decode finished
-                    // (FIFO executor), a decode exceeding this page's lifetime
-                    // can never read released native memory
-                    mAnalyzerExecutor.execute(frameDecoder::release);
-                } catch (RejectedExecutionException e) {
-                    // precondition: this executor is exclusively shut down by
-                    // this method, after the release submit above, so in the
-                    // current lifecycle this branch is unreachable. Do not
-                    // inline-release a decoder here if that precondition ever
-                    // changes: shutdown() lets already-running tasks continue
-                    // and an inline release would race them (the F2 race).
-                    frameDecoder.release();
-                }
-            }
             // no new analyzer task can be submitted after the shutdown, no
-            // main-thread blocking wait is needed
+            // main-thread blocking wait is needed. No ordered native release
+            // is queued before it: the QR engine is stateless (call-local
+            // Mats), a straggling in-flight decode finishing after this
+            // point only touches its own temporaries
             mAnalyzerExecutor.shutdown();
             mAnalyzerExecutor = null;
-        } else if (frameDecoder != null) {
-            // no analyzer thread exists, nothing can be in flight
-            frameDecoder.release();
         }
         mYPlaneBuffer = null;
         mResultAdapter = null;
@@ -500,7 +486,6 @@ public class QrScannerPage extends StatefulView<Activity> implements RequireComp
 
     private void startCamera(Activity activity) {
         mAnalyzerExecutor = Executors.newSingleThreadExecutor();
-        mFrameDecoder = new QrFrameDecoder(mSvProvider);
         ListenableFuture<ProcessCameraProvider> cameraProviderFuture =
                 ProcessCameraProvider.getInstance(activity);
         cameraProviderFuture.addListener(() -> {
@@ -541,11 +526,11 @@ public class QrScannerPage extends StatefulView<Activity> implements RequireComp
         try {
             // capture the component references so a straggling task that races
             // the page dispose never dereferences a nulled field
-            QrFrameDecoder frameDecoder = mFrameDecoder;
+            QREngine qrEngine = mQrEngine;
             ILogger logger = mLogger;
             Handler mainHandler = mMainHandler;
             AtomicBoolean decoding = mDecoding;
-            if (frameDecoder == null || logger == null || mainHandler == null
+            if (qrEngine == null || logger == null || mainHandler == null
                     || decoding == null || decoding.get()) {
                 // the page is disposed or a decode is still in flight
                 return;
@@ -564,22 +549,25 @@ public class QrScannerPage extends StatefulView<Activity> implements RequireComp
                 // unsupported plane layout, skip the frame
                 return;
             }
-            List<QREngine.QrDecodeResult> results = frameDecoder.decode(yPlane,
+            List<QRDecodeResult> results = qrEngine.decodeFrame(yPlane,
                     imageProxy.getWidth(), imageProxy.getHeight(),
                     plane.getRowStride(),
                     imageProxy.getImageInfo().getRotationDegrees());
             if (!results.isEmpty()) {
                 ArrayList<String> texts = new ArrayList<>();
-                for (QREngine.QrDecodeResult result : results) {
+                for (QRDecodeResult result : results) {
                     texts.add(result.getText());
                 }
                 mainHandler.post(() -> appendResultLines(texts));
             }
         } catch (Exception | OutOfMemoryError | UnsatisfiedLinkError e) {
-            // UnsatisfiedLinkError: the OpenCV native library init is submitted
-            // at provider startup and may still be in flight on a cold start,
-            // skipping this frame is enough, the next one succeeds once the
-            // init has landed
+            // UnsatisfiedLinkError is unreachable-by-design in the normal
+            // flow: the QREngine facade resolves MLEngineInstance strictly
+            // before its first OpenCV call and the instance constructor runs
+            // OpenCVLoader.initLocal() (issue #19), so the native load happens
+            // off-main inside the async instance init, never on this analyzer
+            // call chain. The catch stays as defense-in-depth, skipping this
+            // frame is enough, the next one retries through the same facade
             ILogger logger = mLogger;
             if (logger != null) {
                 logger.e(TAG, e.getMessage(), e);
@@ -685,9 +673,9 @@ public class QrScannerPage extends StatefulView<Activity> implements RequireComp
         try {
             bitmap = mImageHelper.decodeDownscaledBitmap(Uri.parse(uris.get(index)),
                     SCAN_MAX_DIM);
-            List<QREngine.QrDecodeResult> qrResults = mFrameDecoder.decodeBitmap(bitmap);
+            List<QRDecodeResult> qrResults = mQrEngine.decodeQrCodes(bitmap);
             ArrayList<String> texts = new ArrayList<>();
-            for (QREngine.QrDecodeResult qrResult : qrResults) {
+            for (QRDecodeResult qrResult : qrResults) {
                 texts.add(qrResult.getText());
             }
             scanResult.mTexts = texts;

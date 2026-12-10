@@ -64,9 +64,9 @@ import m.co.rh.id.aprovider.Provider;
  * tapping a QR code toggles its censoring. The save/share composites the censoring blur
  * at the full resolution before writing the result to the gallery/temp file.
  */
-public class QrCensorEditorPage extends StatefulView<Activity> implements RequireComponent<Provider>, NavOnBackPressed<Activity>, View.OnClickListener, View.OnTouchListener {
+public class QRCensorEditorPage extends StatefulView<Activity> implements RequireComponent<Provider>, NavOnBackPressed<Activity>, View.OnClickListener, View.OnTouchListener {
 
-    private static final String TAG = "QrCensorEditorPage";
+    private static final String TAG = "QRCensorEditorPage";
 
     /**
      * Max dimension (longest side) of the decoded preview bitmap shown on the editor
@@ -284,7 +284,7 @@ public class QrCensorEditorPage extends StatefulView<Activity> implements Requir
      */
     private transient boolean mIsUpdatingBlurConfigControls;
 
-    public QrCensorEditorPage() {
+    public QRCensorEditorPage() {
         mEditorState = new SerialBehaviorSubject<>();
         mSessionSourceFiles = new ArrayList<>();
     }

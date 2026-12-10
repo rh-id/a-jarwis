@@ -198,6 +198,17 @@ public class MLEngineInstance implements ProviderDisposable {
      * {@link #dispose(Context)}
      */
     private FaceRecognizerSF mFaceRecognizer;
+    /**
+     * Lazy cached QR processor, created on first QR use and kept for the
+     * provider lifetime like the face model caches above (the stateless
+     * sibling of the dnn processor caches). It holds no model (QR needs no
+     * download) and no native state of its own — a fresh QRCodeDetector per
+     * call, call-local Mats — so there is nothing to release and one shared
+     * instance safely serves every caller: the QR scanner's analyzer
+     * executor and the censor editor's shared executor may call it
+     * concurrently
+     */
+    private QRProcessor mQRProcessor;
 
     public MLEngineInstance(Provider provider) {
         mAppContext = provider.getContext().getApplicationContext();
@@ -597,6 +608,22 @@ public class MLEngineInstance implements ProviderDisposable {
                     new Size(FACE_DETECT_WIDTH, FACE_DETECT_HEIGHT), 0.6f, 0.5f);
         }
         return mFaceDetector;
+    }
+
+    /**
+     * Returns the QR code processor, creating and caching it on first access.
+     * The processor is stateless (a fresh detector per call, call-local Mats,
+     * no model file, nothing to release), so unlike the dnn processors its
+     * calls need NO serialization: one shared instance safely serves
+     * concurrent callers from any thread, for the provider lifetime.
+     *
+     * @return the cached QR processor
+     */
+    synchronized QRProcessor getQRProcessor() {
+        if (mQRProcessor == null) {
+            mQRProcessor = new QRProcessor(mLogger);
+        }
+        return mQRProcessor;
     }
 
     /**

@@ -14,13 +14,19 @@ import androidx.core.app.ActivityCompat;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
 
+import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
+import io.reactivex.rxjava3.core.Single;
+import io.reactivex.rxjava3.schedulers.Schedulers;
 import m.co.rh.id.a_jarwis.R;
 import m.co.rh.id.a_jarwis.app.ui.page.common.ModelDownloadDialog;
 import m.co.rh.id.a_jarwis.app.ui.page.nav.param.SelectedChoice;
 import m.co.rh.id.a_jarwis.app.ui.page.nav.param.UriList;
 import m.co.rh.id.a_jarwis.base.constants.Routes;
 import m.co.rh.id.a_jarwis.base.provider.IStatefulViewProvider;
+import m.co.rh.id.a_jarwis.base.rx.RxDisposer;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.AiDetectEngine;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.DepthEngine;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.FaceEngine;
@@ -28,11 +34,25 @@ import m.co.rh.id.a_jarwis.ml_engine.provider.component.MagicEraserEngine;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.PersonSegEngine;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.PhotoRestoreEngine;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.SubjectSegEngine;
+import m.co.rh.id.alogger.ILogger;
 import m.co.rh.id.anavigator.component.INavigator;
 import m.co.rh.id.aprovider.ProviderValue;
 
 class HomeWorkflow implements Serializable {
     private static final long serialVersionUID = 1L;
+
+    private static final String TAG = "HomeWorkflow";
+
+    // RxDisposer keys of the async model-availability gates, one per tile so
+    // a re-tap of the same tile replaces (and disposes) the stale in-flight
+    // check of that tile instead of stacking parallel checks
+    private static final String DISPOSABLE_FACE_GATE = "DISPOSABLE_FACE_GATE";
+    private static final String DISPOSABLE_PORTRAIT_GATE = "DISPOSABLE_PORTRAIT_GATE";
+    private static final String DISPOSABLE_MAGIC_ERASER_GATE = "DISPOSABLE_MAGIC_ERASER_GATE";
+    private static final String DISPOSABLE_AI_DETECT_GATE = "DISPOSABLE_AI_DETECT_GATE";
+    private static final String DISPOSABLE_PHOTO_RESTORE_GATE = "DISPOSABLE_PHOTO_RESTORE_GATE";
+    private static final String DISPOSABLE_LENS_BLUR_GATE = "DISPOSABLE_LENS_BLUR_GATE";
+    private static final String DISPOSABLE_SUBJECT_GATE = "DISPOSABLE_SUBJECT_GATE";
 
     private static final int REQUEST_CODE_IMAGE_BLUR_FACE = 1;
     private static final int REQUEST_CODE_IMAGE_NST_APPLY_PICTURE = 4;
@@ -53,6 +73,10 @@ class HomeWorkflow implements Serializable {
     private transient ProviderValue<PhotoRestoreEngine> mPhotoRestoreEngine;
     private transient ProviderValue<DepthEngine> mDepthEngine;
     private transient ProviderValue<SubjectSegEngine> mSubjectSegEngine;
+    // async-gate plumbing, re-wired in init like every other transient above
+    private transient ExecutorService mExecutorService;
+    private transient RxDisposer mRxDisposer;
+    private transient ILogger mLogger;
 
     private interface ContinueAction extends Serializable {
         void run();
@@ -60,6 +84,14 @@ class HomeWorkflow implements Serializable {
 
     void init(INavigator navigator, IStatefulViewProvider svProvider) {
         mNavigator = navigator;
+        // the executor is eagerly registered, this get() never blocks; the
+        // logger and the RxDisposer are registerAsync but by the time the
+        // home page is created (provideComponent runs) the provider startup
+        // init has long landed, so the get() matches the sibling pages'
+        // idiom (QRScannerPage, AiDetectPage) and adds no main-thread block
+        mExecutorService = svProvider.get(ExecutorService.class);
+        mRxDisposer = svProvider.get(RxDisposer.class);
+        mLogger = svProvider.get(ILogger.class);
         mFaceEngine = svProvider.lazyGet(FaceEngine.class);
         mPersonSegEngine = svProvider.lazyGet(PersonSegEngine.class);
         mMagicEraserEngine = svProvider.lazyGet(MagicEraserEngine.class);
@@ -194,91 +226,118 @@ class HomeWorkflow implements Serializable {
         }
     }
 
+    /**
+     * Run one tile's model-availability gate off the main thread (issue #19):
+     * the engine handle resolution is a blocking Future.get and the
+     * availability checks end in File.exists plus a possible legacy rename,
+     * so the whole blocking part runs inside a Single on the app executor
+     * and only the outcome is observed back on the main thread. That
+     * observation MUST stay on main: the continue action opens the system
+     * image picker (startActivityForResult) and startModelDownload pushes a
+     * page, both require the main thread. The subscription is tracked under
+     * the given RxDisposer key so a re-tap of the same tile disposes the
+     * stale in-flight check before starting a new one (RxDisposer.add is
+     * replace-and-dispose per key and is only ever called from the main
+     * thread here, matching its contract). On error the failure is logged
+     * and nothing is navigated (fail-safe: a broken availability check must
+     * never open a broken editor flow). The Single chains are deliberately
+     * not stored in fields, and the transient executor/disposer/logger
+     * handles are read through this (already captured) instance only where
+     * they run, never inside the Serializable ContinueAction lambdas.
+     *
+     * @param disposableKey     RxDisposer key unique to this gate's tile
+     * @param availabilityCheck the blocking check, runs on the app executor,
+     *                          returns the missing model ids in the tile's
+     *                          download-list order
+     * @param continueAction    action to run when no model is missing
+     * @param errorMessage      log message when the check itself fails
+     */
+    private void runModelAvailabilityGate(String disposableKey,
+            Callable<ArrayList<String>> availabilityCheck,
+            ContinueAction continueAction, String errorMessage) {
+        mRxDisposer.add(disposableKey, Single.fromCallable(availabilityCheck)
+                .subscribeOn(Schedulers.from(mExecutorService))
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(missingModels -> {
+                    if (missingModels.isEmpty()) {
+                        continueAction.run();
+                    } else {
+                        startModelDownload(missingModels, continueAction);
+                    }
+                }, throwable -> mLogger.e(TAG, errorMessage, throwable)));
+    }
+
     private void startIfFaceModelsAvailable(ContinueAction continueAction) {
-        ArrayList<String> missingModels = new ArrayList<>();
-        if (!mFaceEngine.get().isFaceDetectAvailable()) {
-            missingModels.add(mFaceEngine.get().faceDetectModelId());
-        }
-        if (missingModels.isEmpty()) {
-            continueAction.run();
-        } else {
-            startModelDownload(missingModels, continueAction);
-        }
+        runModelAvailabilityGate(DISPOSABLE_FACE_GATE, () -> {
+            ArrayList<String> missingModels = new ArrayList<>();
+            if (!mFaceEngine.get().isFaceDetectAvailable()) {
+                missingModels.add(mFaceEngine.get().faceDetectModelId());
+            }
+            return missingModels;
+        }, continueAction, "Face model availability check failed");
     }
 
     private void startIfPortraitModelsAvailable(ContinueAction continueAction) {
-        ArrayList<String> missingModels = new ArrayList<>();
-        if (!mPersonSegEngine.get().isAvailable()) {
-            missingModels.add(mPersonSegEngine.get().personSegModelId());
-        }
-        if (missingModels.isEmpty()) {
-            continueAction.run();
-        } else {
-            startModelDownload(missingModels, continueAction);
-        }
+        runModelAvailabilityGate(DISPOSABLE_PORTRAIT_GATE, () -> {
+            ArrayList<String> missingModels = new ArrayList<>();
+            if (!mPersonSegEngine.get().isAvailable()) {
+                missingModels.add(mPersonSegEngine.get().personSegModelId());
+            }
+            return missingModels;
+        }, continueAction, "Portrait model availability check failed");
     }
 
     private void startIfMagicEraserModelsAvailable(ContinueAction continueAction) {
-        ArrayList<String> missingModels = new ArrayList<>();
-        if (!mMagicEraserEngine.get().isSamAvailable()) {
-            missingModels.add(mMagicEraserEngine.get().samModelId());
-        }
-        if (!mMagicEraserEngine.get().isLamaAvailable()) {
-            missingModels.add(mMagicEraserEngine.get().lamaModelId());
-        }
-        if (missingModels.isEmpty()) {
-            continueAction.run();
-        } else {
-            startModelDownload(missingModels, continueAction);
-        }
+        runModelAvailabilityGate(DISPOSABLE_MAGIC_ERASER_GATE, () -> {
+            ArrayList<String> missingModels = new ArrayList<>();
+            if (!mMagicEraserEngine.get().isSamAvailable()) {
+                missingModels.add(mMagicEraserEngine.get().samModelId());
+            }
+            if (!mMagicEraserEngine.get().isLamaAvailable()) {
+                missingModels.add(mMagicEraserEngine.get().lamaModelId());
+            }
+            return missingModels;
+        }, continueAction, "Magic eraser model availability check failed");
     }
 
     private void startIfAiDetectModelsAvailable(ContinueAction continueAction) {
-        ArrayList<String> missingModels = new ArrayList<>();
-        if (!mAiDetectEngine.get().isAvailable()) {
-            missingModels.add(mAiDetectEngine.get().aiDetectModelId());
-        }
-        if (missingModels.isEmpty()) {
-            continueAction.run();
-        } else {
-            startModelDownload(missingModels, continueAction);
-        }
+        runModelAvailabilityGate(DISPOSABLE_AI_DETECT_GATE, () -> {
+            ArrayList<String> missingModels = new ArrayList<>();
+            if (!mAiDetectEngine.get().isAvailable()) {
+                missingModels.add(mAiDetectEngine.get().aiDetectModelId());
+            }
+            return missingModels;
+        }, continueAction, "AI detect model availability check failed");
     }
 
     private void startIfPhotoRestoreModelsAvailable(ContinueAction continueAction) {
-        ArrayList<String> missingModels = new ArrayList<>();
-        if (!mPhotoRestoreEngine.get().isAvailable()) {
-            missingModels.add(mPhotoRestoreEngine.get().deblurModelId());
-        }
-        if (missingModels.isEmpty()) {
-            continueAction.run();
-        } else {
-            startModelDownload(missingModels, continueAction);
-        }
+        runModelAvailabilityGate(DISPOSABLE_PHOTO_RESTORE_GATE, () -> {
+            ArrayList<String> missingModels = new ArrayList<>();
+            if (!mPhotoRestoreEngine.get().isAvailable()) {
+                missingModels.add(mPhotoRestoreEngine.get().deblurModelId());
+            }
+            return missingModels;
+        }, continueAction, "Photo restore model availability check failed");
     }
 
     private void startIfLensBlurModelsAvailable(ContinueAction continueAction) {
-        ArrayList<String> missingModels = new ArrayList<>();
-        if (!mDepthEngine.get().isAvailable()) {
-            missingModels.add(mDepthEngine.get().depthModelId());
-        }
-        if (missingModels.isEmpty()) {
-            continueAction.run();
-        } else {
-            startModelDownload(missingModels, continueAction);
-        }
+        runModelAvailabilityGate(DISPOSABLE_LENS_BLUR_GATE, () -> {
+            ArrayList<String> missingModels = new ArrayList<>();
+            if (!mDepthEngine.get().isAvailable()) {
+                missingModels.add(mDepthEngine.get().depthModelId());
+            }
+            return missingModels;
+        }, continueAction, "Lens blur model availability check failed");
     }
 
     private void startIfSubjectModelAvailable(ContinueAction continueAction) {
-        ArrayList<String> missingModels = new ArrayList<>();
-        if (!mSubjectSegEngine.get().isAvailable()) {
-            missingModels.add(mSubjectSegEngine.get().subjectSegModelId());
-        }
-        if (missingModels.isEmpty()) {
-            continueAction.run();
-        } else {
-            startModelDownload(missingModels, continueAction);
-        }
+        runModelAvailabilityGate(DISPOSABLE_SUBJECT_GATE, () -> {
+            ArrayList<String> missingModels = new ArrayList<>();
+            if (!mSubjectSegEngine.get().isAvailable()) {
+                missingModels.add(mSubjectSegEngine.get().subjectSegModelId());
+            }
+            return missingModels;
+        }, continueAction, "Background removal model availability check failed");
     }
 
     private void startModelDownload(List<String> missingModels, ContinueAction continueAction) {

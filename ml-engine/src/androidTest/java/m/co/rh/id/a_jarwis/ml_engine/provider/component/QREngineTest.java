@@ -42,14 +42,17 @@ import java.util.List;
 import java.util.Map;
 
 import m.co.rh.id.a_jarwis.ml_engine.model.BlurConfig;
+import m.co.rh.id.a_jarwis.ml_engine.model.QRDecodeResult;
 import m.co.rh.id.a_jarwis.ml_engine.provider.MLEngineTestProviderModule;
 import m.co.rh.id.a_jarwis.ml_engine.test.R;
 import m.co.rh.id.aprovider.Provider;
 
 /**
  * Instrumented test, which will execute on an Android device.
- * QREngine uses the in-box OpenCV QRCodeDetector, no downloaded model is
- * needed, getting the engine from the provider is all the setup required.
+ * The QREngine facade comes from the provider (it resolves MLEngineInstance,
+ * whose constructor loads OpenCV) and uses the in-box OpenCV QRCodeDetector
+ * behind it, no downloaded model is needed — getting the engine from the
+ * provider is all the setup required.
  * <p>
  * The qrCensor_* tests (merged from the former QrCensorEffectivenessTest,
  * the single test class per engine component) assert the effectiveness of
@@ -86,7 +89,7 @@ public class QREngineTest {
 
     /**
      * The blur configuration the QR censor editor seeds for every detected
-     * code (QrCensorEditorPage seeds mLastUsedBlurConfig with exactly this
+     * code (QRCensorEditorPage seeds mLastUsedBlurConfig with exactly this
      * value in provideComponent). This test is the regression guard keeping
      * the seed and the censoring guarantee in sync: if either side drifts,
      * these tests fail.
@@ -101,7 +104,6 @@ public class QREngineTest {
     private static final int MAX_DEGRADE_ATTEMPTS = 6;
 
     private static QREngine mQrEngine;
-    private static QrFrameDecoder mFrameDecoder;
     private static FaceEngine mFaceEngine;
     private static Provider mMLEngineProvider;
 
@@ -110,7 +112,6 @@ public class QREngineTest {
         Context appContext = InstrumentationRegistry.getInstrumentation().getTargetContext();
         mMLEngineProvider = Provider.createProvider(appContext, new MLEngineTestProviderModule());
         mQrEngine = mMLEngineProvider.get(QREngine.class);
-        mFrameDecoder = new QrFrameDecoder(mMLEngineProvider);
         // the merged qrCensor_* tests (former QrCensorEffectivenessTest) also
         // drive the censoring blur through FaceEngine: its blur methods touch
         // no model (only detectFaceRaw and isFaceSimilar do), and QREngine
@@ -124,9 +125,6 @@ public class QREngineTest {
     public static void afterAnyTest() {
         // if provider null it means there is problem creating it
         assertNotNull(mMLEngineProvider);
-        if (mFrameDecoder != null) {
-            mFrameDecoder.release();
-        }
         mMLEngineProvider.dispose();
     }
 
@@ -135,9 +133,9 @@ public class QREngineTest {
         Bitmap bitmap = null;
         try {
             bitmap = decodeRaw(R.raw.qr_test_code);
-            List<QREngine.QrDecodeResult> resultList = mQrEngine.decodeQrCodes(bitmap);
+            List<QRDecodeResult> resultList = mQrEngine.decodeQrCodes(bitmap);
             assertEquals(1, resultList.size());
-            QREngine.QrDecodeResult result = resultList.get(0);
+            QRDecodeResult result = resultList.get(0);
             assertEquals(SINGLE_QR_PAYLOAD, result.getText());
             assertRectInsideBounds(result.getRect(), bitmap);
         } finally {
@@ -200,10 +198,10 @@ public class QREngineTest {
         Bitmap bitmap = null;
         try {
             bitmap = decodeRaw(R.raw.qr_test_code_pair);
-            List<QREngine.QrDecodeResult> resultList = mQrEngine.decodeQrCodes(bitmap);
+            List<QRDecodeResult> resultList = mQrEngine.decodeQrCodes(bitmap);
             assertEquals(2, resultList.size());
             List<String> decodedTexts = new ArrayList<>();
-            for (QREngine.QrDecodeResult result : resultList) {
+            for (QRDecodeResult result : resultList) {
                 decodedTexts.add(result.getText());
             }
             // the engine does not guarantee an order, compare order-independently
@@ -223,14 +221,17 @@ public class QREngineTest {
         try {
             bitmap = decodeRaw(R.raw.qr_test_code_pair);
             // convert to a CV_8UC1 grayscale Mat the same way the camera analyzer
-            // feeds its Y plane, then decode through the Mat entry point
+            // feeds its Y plane, then decode through the package-private Mat
+            // entry point of the engine instance's QR processor (same package,
+            // so the package-private access works)
             luma = new Mat();
             Utils.bitmapToMat(bitmap, luma);
             Imgproc.cvtColor(luma, luma, Imgproc.COLOR_RGBA2GRAY);
-            List<QREngine.QrDecodeResult> resultList = mQrEngine.decodeQrCodes(luma);
+            List<QRDecodeResult> resultList = mMLEngineProvider
+                    .get(MLEngineInstance.class).getQRProcessor().decodeQrCodes(luma);
             assertEquals(2, resultList.size());
             List<String> decodedTexts = new ArrayList<>();
-            for (QREngine.QrDecodeResult result : resultList) {
+            for (QRDecodeResult result : resultList) {
                 decodedTexts.add(result.getText());
             }
             assertTrue(decodedTexts.contains(QR_A_PAYLOAD));
@@ -247,7 +248,7 @@ public class QREngineTest {
     }
 
     @Test
-    public void qrFrameDecoder_rowStrideGreaterThanWidth() {
+    public void qrEngine_decodeFrame_rowStride() {
         Bitmap bitmap = null;
         try {
             bitmap = loadPairBitmap();
@@ -262,7 +263,7 @@ public class QREngineTest {
             for (int row = 0; row < height; row++) {
                 System.arraycopy(compact, row * width, padded, row * rowStride, width);
             }
-            List<String> texts = decodeTexts(mFrameDecoder, padded, width, height, rowStride, 0);
+            List<String> texts = decodeTexts(mQrEngine, padded, width, height, rowStride, 0);
             assertEquals(2, texts.size());
             assertTrue(texts.contains(QR_A_PAYLOAD));
             assertTrue(texts.contains(QR_B_PAYLOAD));
@@ -274,7 +275,7 @@ public class QREngineTest {
     }
 
     @Test
-    public void qrFrameDecoder_doesNotMutateCallerBuffer() {
+    public void qrEngine_decodeFrame_doesNotMutateCallerBuffer() {
         Bitmap bitmap = null;
         try {
             bitmap = loadPairBitmap();
@@ -282,10 +283,10 @@ public class QREngineTest {
             int height = bitmap.getHeight();
             byte[] compact = grayscaleBytes(bitmap);
             byte[] expected = compact.clone();
-            List<String> first = decodeTexts(mFrameDecoder, compact, width, height, width, 0);
+            List<String> first = decodeTexts(mQrEngine, compact, width, height, width, 0);
             assertEquals(2, first.size());
             // repeated calls on the same buffer keep working
-            List<String> second = decodeTexts(mFrameDecoder, compact, width, height, width, 0);
+            List<String> second = decodeTexts(mQrEngine, compact, width, height, width, 0);
             assertEquals(2, second.size());
             assertTrue("the decoder must not mutate the caller's plane bytes",
                     Arrays.equals(expected, compact));
@@ -297,7 +298,7 @@ public class QREngineTest {
     }
 
     @Test
-    public void qrFrameDecoder_rotatedInput() {
+    public void qrEngine_decodeFrame_rotatedInput() {
         Bitmap bitmap = null;
         try {
             bitmap = loadPairBitmap();
@@ -312,8 +313,8 @@ public class QREngineTest {
             // symmetrically, each rect even lands near A rect position - the
             // payload-to-rect pairing per code is the only thing that breaks.
             byte[] upright = grayscaleBytes(bitmap);
-            List<QREngine.QrDecodeResult> uprightResults =
-                    mFrameDecoder.decode(upright, width, height, width, 0);
+            List<QRDecodeResult> uprightResults =
+                    mQrEngine.decodeFrame(upright, width, height, width, 0);
             assertEquals(2, uprightResults.size());
             int tolerance = (int) Math.ceil(Math.max(width, height) * 0.02);
             int rotatedWidth = height;
@@ -321,7 +322,7 @@ public class QREngineTest {
             // input pre-rotated 90 degrees counter-clockwise, the decoder's 90
             // degrees clockwise rotation must restore it upright
             byte[] rotatedCcw = rotatedGrayscaleBytes(bitmap, Core.ROTATE_90_COUNTERCLOCKWISE);
-            List<QREngine.QrDecodeResult> results90 = mFrameDecoder.decode(rotatedCcw,
+            List<QRDecodeResult> results90 = mQrEngine.decodeFrame(rotatedCcw,
                     rotatedWidth, rotatedHeight, rotatedWidth, 90);
             assertEquals(2, results90.size());
             List<String> texts90 = textsOf(results90);
@@ -331,7 +332,7 @@ public class QREngineTest {
             // input pre-rotated 180 degrees, the decoder's 180 degrees rotation
             // must restore it upright
             byte[] rotated180 = rotatedGrayscaleBytes(bitmap, Core.ROTATE_180);
-            List<QREngine.QrDecodeResult> results180 = mFrameDecoder.decode(rotated180,
+            List<QRDecodeResult> results180 = mQrEngine.decodeFrame(rotated180,
                     width, height, width, 180);
             assertEquals(2, results180.size());
             List<String> texts180 = textsOf(results180);
@@ -341,7 +342,7 @@ public class QREngineTest {
             // input pre-rotated 90 degrees clockwise, the decoder's 270 degrees
             // (90 counter-clockwise) rotation must restore it upright
             byte[] rotatedCw = rotatedGrayscaleBytes(bitmap, Core.ROTATE_90_CLOCKWISE);
-            List<QREngine.QrDecodeResult> results270 = mFrameDecoder.decode(rotatedCw,
+            List<QRDecodeResult> results270 = mQrEngine.decodeFrame(rotatedCw,
                     rotatedWidth, rotatedHeight, rotatedWidth, 270);
             assertEquals(2, results270.size());
             List<String> texts270 = textsOf(results270);
@@ -356,38 +357,19 @@ public class QREngineTest {
     }
 
     @Test
-    public void qrFrameDecoder_invalidInputReturnsEmpty() {
+    public void qrEngine_decodeFrame_invalidInput() {
         Bitmap bitmap = null;
         try {
             bitmap = loadPairBitmap();
             int width = bitmap.getWidth();
             int height = bitmap.getHeight();
-            assertTrue(mFrameDecoder.decode(null, width, height, width, 0).isEmpty());
-            assertTrue(mFrameDecoder.decode(new byte[0], width, height, width, 0).isEmpty());
-            assertTrue(mFrameDecoder.decode(new byte[0], 0, 0, 0, 0).isEmpty());
+            assertTrue(mQrEngine.decodeFrame(null, width, height, width, 0).isEmpty());
+            assertTrue(mQrEngine.decodeFrame(new byte[0], width, height, width, 0).isEmpty());
+            assertTrue(mQrEngine.decodeFrame(new byte[0], 0, 0, 0, 0).isEmpty());
             // the dimensions are far larger than the plane holds, every row is
             // truncated and left with the Mat's uninitialized data, nothing
             // decodes and it does not throw
-            assertTrue(mFrameDecoder.decode(new byte[100], 200, 200, 200, 0).isEmpty());
-        } finally {
-            if (bitmap != null) {
-                bitmap.recycle();
-            }
-        }
-    }
-
-    @Test
-    public void qrFrameDecoder_releaseIsIdempotent() {
-        QrFrameDecoder decoder = new QrFrameDecoder(mMLEngineProvider);
-        Bitmap bitmap = null;
-        try {
-            bitmap = loadPairBitmap();
-            List<String> texts = decodeTexts(decoder, grayscaleBytes(bitmap),
-                    bitmap.getWidth(), bitmap.getHeight(), bitmap.getWidth(), 0);
-            assertEquals(2, texts.size());
-            // releasing twice must be safe, the native rotation Mat is freed once
-            decoder.release();
-            decoder.release();
+            assertTrue(mQrEngine.decodeFrame(new byte[100], 200, 200, 200, 0).isEmpty());
         } finally {
             if (bitmap != null) {
                 bitmap.recycle();
@@ -432,7 +414,7 @@ public class QREngineTest {
 
     @Test
     public void qrCensor_defaultSeedIsUndecodable() {
-        // regression guard on the exact configuration QrCensorEditorPage seeds
+        // regression guard on the exact configuration QRCensorEditorPage seeds
         // (see QR_PAGE_SEED_CONFIG), asserted on both assets so a weakened
         // default or a drifted seed cannot ship silently
         Bitmap pair = decodeRaw(R.raw.qr_test_code_pair);
@@ -482,7 +464,7 @@ public class QREngineTest {
             blurred = mFaceEngine.blurFacesAt(scaled, rects,
                     new BlurConfig(BlurConfig.SHAPE_ELLIPSE, BlurConfig.STRENGTH_MIN));
             int postBlurDetectionCount = mQrEngine.detectQrCodes(blurred).size();
-            List<QREngine.QrDecodeResult> postBlurDecoded = mQrEngine.decodeQrCodes(blurred);
+            List<QRDecodeResult> postBlurDecoded = mQrEngine.decodeQrCodes(blurred);
             assertTrue("post-blur decode must be empty (diagnostic: post-blur "
                             + "detection still finds " + postBlurDetectionCount
                             + " QR code(s), which is unconstrained)",
@@ -660,15 +642,15 @@ public class QREngineTest {
         }
     }
 
-    private static List<String> decodeTexts(QrFrameDecoder decoder, byte[] yPlane,
+    private static List<String> decodeTexts(QREngine engine, byte[] yPlane,
                                             int width, int height, int rowStride,
                                             int rotationDegrees) {
-        return textsOf(decoder.decode(yPlane, width, height, rowStride, rotationDegrees));
+        return textsOf(engine.decodeFrame(yPlane, width, height, rowStride, rotationDegrees));
     }
 
-    private static List<String> textsOf(List<QREngine.QrDecodeResult> resultList) {
+    private static List<String> textsOf(List<QRDecodeResult> resultList) {
         List<String> texts = new ArrayList<>();
-        for (QREngine.QrDecodeResult result : resultList) {
+        for (QRDecodeResult result : resultList) {
             texts.add(result.getText());
         }
         return texts;
@@ -684,13 +666,13 @@ public class QREngineTest {
      * but each payload's rect ends up at the mirrored position of the other
      * code, which this comparison flags.
      */
-    private static void assertResultsMatchPerPayload(List<QREngine.QrDecodeResult> expected,
-                                                     List<QREngine.QrDecodeResult> actual,
+    private static void assertResultsMatchPerPayload(List<QRDecodeResult> expected,
+                                                     List<QRDecodeResult> actual,
                                                      int tolerance) {
         assertEquals(expected.size(), actual.size());
-        for (QREngine.QrDecodeResult expectedItem : expected) {
-            QREngine.QrDecodeResult actualItem = null;
-            for (QREngine.QrDecodeResult candidate : actual) {
+        for (QRDecodeResult expectedItem : expected) {
+            QRDecodeResult actualItem = null;
+            for (QRDecodeResult candidate : actual) {
                 if (expectedItem.getText().equals(candidate.getText())) {
                     actualItem = candidate;
                     break;

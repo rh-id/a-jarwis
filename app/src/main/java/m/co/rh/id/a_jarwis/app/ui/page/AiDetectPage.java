@@ -49,7 +49,7 @@ import m.co.rh.id.aprovider.Provider;
  * see {@link #BAND_THRESHOLD_LIKELY_AI}), the AI-generated percentage and
  * the disclaimer that the result is a probabilistic estimate, never
  * evidence. "Check another image" re-picks in place (the in-page picker,
- * the QrScannerPage re-pick pattern) and re-runs the pipeline; a failed
+ * the QRScannerPage re-pick pattern) and re-runs the pipeline; a failed
  * run surfaces a toast and the same button is the retry path.
  * <p>
  * The analyze pipeline (sampled decode + classify) runs as one RxJava
@@ -145,7 +145,7 @@ public class AiDetectPage extends StatefulView<Activity> implements RequireCompo
     private transient View mButtonPickAnother;
     /**
      * Busy-guard progress dialog of the analyze pipeline (the
-     * dialog_face_editor_progress layout, the QrScannerPage pattern), its
+     * dialog_face_editor_progress layout, the QRScannerPage pattern), its
      * isShowing is the gate every analyze relies on
      */
     private transient AlertDialog mProgressDialog;
@@ -422,7 +422,7 @@ public class AiDetectPage extends StatefulView<Activity> implements RequireCompo
         return null;
     }
 
-    // busy-guard progress dialog (the QrScannerPage pattern)
+    // busy-guard progress dialog (the QRScannerPage pattern)
 
     private boolean isWorking() {
         return mProgressDialog != null && mProgressDialog.isShowing();

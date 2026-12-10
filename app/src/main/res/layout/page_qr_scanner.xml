@@ -37,7 +37,7 @@
 
         <view
             android:id="@+id/recycler_result"
-            class="m.co.rh.id.a_jarwis.app.ui.page.QrScannerPage$BoundedResultRecyclerView"
+            class="m.co.rh.id.a_jarwis.app.ui.page.QRScannerPage$BoundedResultRecyclerView"
             android:layout_width="match_parent"
             android:layout_height="wrap_content" />
 

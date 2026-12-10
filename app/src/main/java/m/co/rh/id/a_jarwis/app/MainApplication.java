@@ -1,6 +1,9 @@
 package m.co.rh.id.a_jarwis.app;
 
 import android.app.Activity;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.StrictMode;
 
 import androidx.annotation.NonNull;
 import androidx.work.Configuration;
@@ -11,6 +14,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import m.co.rh.id.a_jarwis.app.provider.AppProviderModule;
 import m.co.rh.id.a_jarwis.app.provider.NavigatorProvider;
 import m.co.rh.id.a_jarwis.base.BaseApplication;
+import m.co.rh.id.a_jarwis.base.BuildConfig;
 import m.co.rh.id.alogger.ILogger;
 import m.co.rh.id.anavigator.component.INavigator;
 import m.co.rh.id.aprovider.Provider;
@@ -22,6 +26,43 @@ public class MainApplication extends BaseApplication implements Configuration.Pr
     @Override
     public void onCreate() {
         super.onCreate();
+        /**
+         * Debug-only StrictMode instrumentation for the issue #19 main-thread
+         * blocking audit (AI-detect gate blocking main ~131ms, main-thread
+         * OpenCV native load). The QR stack now guarantees the native load
+         * stays off-main by design: the QREngine facade resolves
+         * MLEngineInstance strictly before its first OpenCV call and the
+         * async instance constructor runs OpenCVLoader.initLocal() off the
+         * main thread, so a StrictMode violation there can only be a
+         * regression, never the sanctioned flow. The policy is applied
+         * TWICE on purpose: ActivityThread.handleBindApplication wraps
+         * callApplicationOnCreate in allowThreadDiskWrites and restores the
+         * pre-onCreate (lax) thread policy in a finally block, so a policy
+         * set only inside onCreate is wiped before any later main-thread work
+         * runs and would never fire. Re-applying the same policy from the
+         * first main-Looper task (the post below runs after onCreate
+         * returns) makes the policy stick for the whole process lifetime, so
+         * violations then surface in logcat with the stack that caused them
+         * (validated on an API 26 emulator). The VmPolicy is process-global,
+         * a single set inside onCreate is enough for it.
+         */
+        if (BuildConfig.DEBUG) {
+            final StrictMode.ThreadPolicy threadPolicy = new StrictMode.ThreadPolicy.Builder()
+                    .detectDiskReads()
+                    .detectDiskWrites()
+                    .detectNetwork()
+                    .detectCustomSlowCalls()
+                    .penaltyLog()
+                    .build();
+            StrictMode.setThreadPolicy(threadPolicy);
+            new Handler(Looper.getMainLooper()).post(() ->
+                    StrictMode.setThreadPolicy(threadPolicy));
+            StrictMode.setVmPolicy(new StrictMode.VmPolicy.Builder()
+                    .detectLeakedClosableObjects()
+                    .detectActivityLeaks()
+                    .penaltyLog()
+                    .build());
+        }
         mProvider = Provider.createProvider(this, new AppProviderModule(this));
         final Thread.UncaughtExceptionHandler defaultExceptionHandler = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((thread, throwable) -> {
