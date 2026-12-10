@@ -124,11 +124,19 @@ public class FileHelper {
      * Create a temporary file and copy the given content into it as a raw
      * buffered byte copy, so the copied bytes (and any EXIF) are identical to
      * the source.
+     * <p>
+     * When the copy fails, the partial temp file is deleted and its uuid
+     * parent directory is removed when it is left empty (best effort, the
+     * original exception is always rethrown unchanged). When the temp file
+     * creation itself fails, no cleanup runs yet, so a single empty uuid
+     * directory leaks until the next purge removes it (the purge also deletes
+     * the empty uuid directories).
      *
      * @param fileName file name for this file, a random uuid is used when null or empty
      * @param content  content of the file to write to this temp file
      * @return temporary file
-     * @throws IOException when failed to create or copy the file
+     * @throws IOException when failed to create or copy the file, also thrown
+     * when the content resolver fails to open an input stream for the uri
      */
     public File createTempFile(String fileName, Uri content) throws IOException {
         File parent = new File(mTempFileRoot, UUID.randomUUID().toString());
@@ -138,27 +146,48 @@ public class FileHelper {
             fName = UUID.randomUUID().toString();
         }
         File tmpFile = new File(parent, fName);
+        // when this fails no cleanup runs, the empty uuid dir stays behind for
+        // the next purge (the purge also deletes the empty uuid dirs)
         tmpFile.createNewFile();
 
         if (content != null) {
-            ContentResolver cr = mAppContext.getContentResolver();
-            InputStream inputStream = cr.openInputStream(content);
-            BufferedInputStream bufferedInputStream = new BufferedInputStream(inputStream);
-
-            FileOutputStream fileOutputStream = new FileOutputStream(tmpFile);
-            BufferedOutputStream bufferedOutputStream = new BufferedOutputStream(fileOutputStream);
-            byte[] buff = new byte[8192];
-            int b = bufferedInputStream.read(buff);
-            while (b != -1) {
-                // write only the bytes read so the last chunk never carries
-                // stale tail bytes from the previous iteration
-                bufferedOutputStream.write(buff, 0, b);
-                b = bufferedInputStream.read(buff);
+            try {
+                ContentResolver cr = mAppContext.getContentResolver();
+                InputStream inputStream = cr.openInputStream(content);
+                if (inputStream == null) {
+                    throw new IOException("Failed to open input stream for uri: "
+                            + content);
+                }
+                try (InputStream bufferedInputStream =
+                             new BufferedInputStream(inputStream);
+                     OutputStream bufferedOutputStream = new BufferedOutputStream(
+                             new FileOutputStream(tmpFile))) {
+                    byte[] buff = new byte[8192];
+                    int b = bufferedInputStream.read(buff);
+                    while (b != -1) {
+                        // write only the bytes read so the last chunk never carries
+                        // stale tail bytes from the previous iteration
+                        bufferedOutputStream.write(buff, 0, b);
+                        b = bufferedInputStream.read(buff);
+                    }
+                }
+            } catch (Exception | OutOfMemoryError e) {
+                // best effort cleanup of the partial copy, it must never mask
+                // the original failure (all callers treat a failed temp copy
+                // the same way, the file never escapes on failure)
+                try {
+                    tmpFile.delete();
+                    File[] remaining = parent.listFiles();
+                    if (remaining != null && remaining.length == 0) {
+                        parent.delete();
+                    }
+                } catch (Throwable cleanupError) {
+                    mLogger.get().e(TAG,
+                            "Failed to clean up the partial temp file: "
+                                    + tmpFile.getAbsolutePath(), cleanupError);
+                }
+                throw e;
             }
-            bufferedOutputStream.close();
-            fileOutputStream.close();
-            bufferedInputStream.close();
-            inputStream.close();
         }
         return tmpFile;
     }
@@ -244,6 +273,11 @@ public class FileHelper {
      * Files whose absolute path is in the given exclusion set are never deleted
      * (a live editor session's own files survive the purge even when they are
      * older than the cutoff).
+     * <p>
+     * A uuid directory left empty by the deletions is also removed (best
+     * effort), a directory that still contains any file (recent, protected or
+     * excluded) is kept, its temp paths may still be referenced by a persisted
+     * navigator snapshot.
      *
      * @param fileNamePrefix file name prefix of the temp files to be deleted
      * @param maxAgeMillis   maximum age of the files to be deleted in milliseconds
@@ -271,6 +305,15 @@ public class FileHelper {
                     continue;
                 }
                 file.delete();
+            }
+            // remove the uuid dir only when the listing confirms it is now
+            // empty, a null listing (io error) or any remaining file (recent,
+            // protected or excluded) keeps the dir; File.delete() on a dir is
+            // rmdir semantics, so a dir that gained a file in between also
+            // survives this best effort call
+            File[] remaining = parentDir.listFiles();
+            if (remaining != null && remaining.length == 0) {
+                parentDir.delete();
             }
         }
     }
