@@ -1421,7 +1421,7 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
             try {
                 resultBitmap = mMagicEraserEngine.applyBatches(fullBitmap,
                         batches, () -> mIsDisposed);
-                String title = "magic_eraser_" + System.currentTimeMillis();
+                String title = "magic_eraser_" + System.currentTimeMillis() + ".jpg";
                 return mMediaHelper.insertImage(resultBitmap, title, title,
                         Bitmap.CompressFormat.JPEG) != null;
             } finally {

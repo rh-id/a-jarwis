@@ -1576,7 +1576,7 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
                 working.recycle();
                 working = next;
             }
-            String title = "photo_restore_" + System.currentTimeMillis();
+            String title = "photo_restore_" + System.currentTimeMillis() + ".jpg";
             return mMediaHelper.insertImage(working, title, title,
                     Bitmap.CompressFormat.JPEG) != null;
         } catch (Exception | OutOfMemoryError e) {

@@ -15,6 +15,7 @@ import android.provider.MediaStore;
 import androidx.annotation.RequiresPermission;
 
 import java.io.OutputStream;
+import java.util.Locale;
 
 import m.co.rh.id.alogger.ILogger;
 import m.co.rh.id.aprovider.Provider;
@@ -44,7 +45,10 @@ public class MediaHelper {
      * while JPEG exports flatten it opaque.
      *
      * @param source      bitmap to be stored, null deletes the inserted entry
-     * @param title       title of the image entry
+     * @param title       title of the image entry, normalized by
+     *                    {@link #ensureImageExtension(String, Bitmap.CompressFormat)}
+     *                    so the entry always carries a file extension
+     *                    matching the given compress format
      * @param description description of the image entry
      * @param format      compress format of the stored image,
      *                    e.g. {@link Bitmap.CompressFormat#JPEG} or
@@ -56,6 +60,10 @@ public class MediaHelper {
                               String title,
                               String description,
                               Bitmap.CompressFormat format) {
+        // gallery entries must carry a file extension, normalize the title
+        // once so TITLE and DISPLAY_NAME both receive it (the DESCRIPTION
+        // parameter stays as passed in)
+        title = ensureImageExtension(title, format);
         ContentResolver cr = mAppContext.getContentResolver();
         long currentMillis = System.currentTimeMillis();
         ContentValues values = new ContentValues();
@@ -100,6 +108,35 @@ public class MediaHelper {
         }
 
         return stringUrl;
+    }
+
+    /**
+     * Ensures the given title ends with a file extension matching the given
+     * compress format, so gallery entries always carry one.
+     * <p>
+     * Contract:
+     * - null or empty title is returned unchanged (ContentValues accepts null today; do not NPE)
+     * - a title already ending with ".jpg", ".jpeg" or ".png" (case-insensitive, incl. mixed case) is returned unchanged
+     * - otherwise the extension derived from the format is appended (".png" for {@link Bitmap.CompressFormat#PNG}, ".jpg" otherwise)
+     * - an unrelated trailing extension (e.g. ".txt") is kept and the format extension is appended after it
+     * - an extension mismatching the format (e.g. ".PNG" with JPEG) is intentionally left as-is
+     */
+    public static String ensureImageExtension(String title, Bitmap.CompressFormat format) {
+        // null/empty pass through unchanged: ContentValues accepts them today,
+        // the normalization must not introduce a NullPointerException
+        if (title == null || title.isEmpty()) {
+            return title;
+        }
+        String lowerTitle = title.toLowerCase(Locale.US);
+        if (lowerTitle.endsWith(".jpg") || lowerTitle.endsWith(".jpeg")
+                || lowerTitle.endsWith(".png")) {
+            // already carries an image extension in any case, keep it as-is
+            // even when it mismatches the compress format
+            return title;
+        }
+        // no image extension (an unrelated one like ".txt" is kept), append
+        // the extension the stored compress format corresponds to
+        return title + (format == Bitmap.CompressFormat.PNG ? ".png" : ".jpg");
     }
 
     /**
