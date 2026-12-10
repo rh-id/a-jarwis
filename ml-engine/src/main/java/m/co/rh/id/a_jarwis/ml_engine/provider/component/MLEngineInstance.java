@@ -925,8 +925,11 @@ public class MLEngineInstance implements ProviderDisposable {
      */
     enum ModelType {
         /**
-         * YuNet face detection model (OpenCV Zoo, Apache-2.0),
-         * from https://huggingface.co/opencv/face_detection_yunet
+         * YuNet face detection model (OpenCV Zoo, MIT),
+         * from https://huggingface.co/opencv/face_detection_yunet.
+         * Licence: MIT, primary source = the MIT LICENSE file shipped in the
+         * download repo (https://huggingface.co/opencv/face_detection_yunet/raw/main/LICENSE),
+         * which overrides the OpenCV Zoo repo-root Apache-2.0
          */
         FACE_DETECT("face-detect",
                 "Face Detection (YuNet)",
@@ -941,8 +944,10 @@ public class MLEngineInstance implements ProviderDisposable {
                 "~9.4 MB",
                 "https://huggingface.co/opencv/face_recognition_sface/resolve/main/face_recognition_sface_2021dec_int8.onnx"),
         /**
-         * Mosaic fast neural style model (ONNX Model Zoo, Apache-2.0),
+         * Mosaic fast neural style model (ONNX Model Zoo, BSD-3-Clause),
          * from https://huggingface.co/onnxmodelzoo/mosaic-9,
+         * Licence: BSD-3-Clause, primary source = the ONNX Model Zoo model card
+         * (the HF repos' apache-2.0 metadata tag is contradicted by the card),
          * legacy on-device file name (before on-demand download): nst_mosaic_9.onnx
          */
         NST_MOSAIC("nst-mosaic",
@@ -950,8 +955,10 @@ public class MLEngineInstance implements ProviderDisposable {
                 "~6.4 MB",
                 "https://huggingface.co/onnxmodelzoo/mosaic-9/resolve/main/mosaic-9.onnx"),
         /**
-         * Candy fast neural style model (ONNX Model Zoo, Apache-2.0),
+         * Candy fast neural style model (ONNX Model Zoo, BSD-3-Clause),
          * from https://huggingface.co/onnxmodelzoo/candy-9,
+         * Licence: BSD-3-Clause, primary source = the ONNX Model Zoo model card
+         * (the HF repos' apache-2.0 metadata tag is contradicted by the card),
          * legacy on-device file name (before on-demand download): nst_candy_9.onnx
          */
         NST_CANDY("nst-candy",
@@ -959,8 +966,10 @@ public class MLEngineInstance implements ProviderDisposable {
                 "~6.4 MB",
                 "https://huggingface.co/onnxmodelzoo/candy-9/resolve/main/candy-9.onnx"),
         /**
-         * Rain Princess fast neural style model (ONNX Model Zoo, Apache-2.0),
+         * Rain Princess fast neural style model (ONNX Model Zoo, BSD-3-Clause),
          * from https://huggingface.co/onnxmodelzoo/rain-princess-9,
+         * Licence: BSD-3-Clause, primary source = the ONNX Model Zoo model card
+         * (the HF repos' apache-2.0 metadata tag is contradicted by the card),
          * legacy on-device file name (before on-demand download): nst_rain_princess_9.onnx
          */
         NST_RAIN_PRINCESS("nst-rain-princess",
@@ -968,8 +977,10 @@ public class MLEngineInstance implements ProviderDisposable {
                 "~6.4 MB",
                 "https://huggingface.co/onnxmodelzoo/rain-princess-9/resolve/main/rain-princess-9.onnx"),
         /**
-         * Udnie fast neural style model (ONNX Model Zoo, Apache-2.0),
+         * Udnie fast neural style model (ONNX Model Zoo, BSD-3-Clause),
          * from https://huggingface.co/onnxmodelzoo/udnie-9,
+         * Licence: BSD-3-Clause, primary source = the ONNX Model Zoo model card
+         * (the HF repos' apache-2.0 metadata tag is contradicted by the card),
          * legacy on-device file name (before on-demand download): nst_udnie_9.onnx
          */
         NST_UDNIE("nst-udnie",
@@ -977,8 +988,10 @@ public class MLEngineInstance implements ProviderDisposable {
                 "~6.4 MB",
                 "https://huggingface.co/onnxmodelzoo/udnie-9/resolve/main/udnie-9.onnx"),
         /**
-         * Pointilism fast neural style model (ONNX Model Zoo, Apache-2.0),
+         * Pointilism fast neural style model (ONNX Model Zoo, BSD-3-Clause),
          * from https://huggingface.co/onnxmodelzoo/pointilism-9,
+         * Licence: BSD-3-Clause, primary source = the ONNX Model Zoo model card
+         * (the HF repos' apache-2.0 metadata tag is contradicted by the card),
          * legacy on-device file name (before on-demand download): nst_pointilism_9.onnx
          */
         NST_POINTILISM("nst-pointilism",
