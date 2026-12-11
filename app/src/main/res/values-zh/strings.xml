@@ -44,6 +44,7 @@
     <string name="msg_discard_style_changes">您的风格选择尚未保存。要放弃这些更改吗？</string>
     <string name="style_original">原图</string>
     <string name="apply_to_all">将风格应用到全部</string>
+    <string name="apply_to_all_images">应用到全部图片</string>
     <string name="loading_images_progress">正在加载图片… (%1$d/%2$d)</string>
     <string name="no_style_applied_">未应用风格：%s</string>
     <string name="title_share_no_style">不应用风格并分享？</string>

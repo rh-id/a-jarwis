@@ -44,6 +44,7 @@
     <string name="msg_discard_style_changes">Valið þitt á stíl hefur ekki verið vistað. Viltu fleygja breytingunum?</string>
     <string name="style_original">Upprunalegt</string>
     <string name="apply_to_all">Beita stíl á allt</string>
+    <string name="apply_to_all_images">Beita á allar myndir</string>
     <string name="loading_images_progress">Hleð inn mynd… (%1$d/%2$d)</string>
     <string name="no_style_applied_">Engum stíl beitt: %s</string>
     <string name="title_share_no_style">Deila án stíls?</string>

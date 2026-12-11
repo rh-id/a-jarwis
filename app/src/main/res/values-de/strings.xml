@@ -44,6 +44,7 @@
     <string name="msg_discard_style_changes">Ihre Stilauswahl wurde nicht gespeichert. Möchten Sie die Änderungen verwerfen?</string>
     <string name="style_original">Original</string>
     <string name="apply_to_all">Stil auf alle anwenden</string>
+    <string name="apply_to_all_images">Auf alle Bilder anwenden</string>
     <string name="loading_images_progress">Bild wird geladen… (%1$d/%2$d)</string>
     <string name="no_style_applied_">Kein Stil angewendet: %s</string>
     <string name="title_share_no_style">Ohne Stil teilen?</string>

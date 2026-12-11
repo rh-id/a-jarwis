@@ -373,6 +373,8 @@ public class QRCensorEditorPage extends StatefulView<Activity> implements Requir
         censorAllButton.setOnClickListener(this);
         View clearAllButton = rootView.findViewById(R.id.button_clear_all);
         clearAllButton.setOnClickListener(this);
+        View applyAllButton = rootView.findViewById(R.id.button_apply_all);
+        applyAllButton.setOnClickListener(this);
         View saveButton = rootView.findViewById(R.id.button_save);
         saveButton.setOnClickListener(this);
         View shareButton = rootView.findViewById(R.id.button_share);
@@ -490,6 +492,8 @@ public class QRCensorEditorPage extends StatefulView<Activity> implements Requir
             setAllQrCensored(true);
         } else if (id == R.id.button_clear_all) {
             setAllQrCensored(false);
+        } else if (id == R.id.button_apply_all) {
+            applyBlurConfigToAll();
         } else if (id == R.id.button_prev_image) {
             switchImage(-1);
         } else if (id == R.id.button_next_image) {
@@ -1008,6 +1012,40 @@ public class QRCensorEditorPage extends StatefulView<Activity> implements Requir
         for (int i = 0; i < censorQrList.size(); i++) {
             if (censorQrList.get(i) != censored) {
                 censorQrList.set(i, censored);
+                changed = true;
+            }
+        }
+        if (changed) {
+            editorState.mHasUnsavedChanges = true;
+            mEditorState.onNext(editorState);
+        }
+    }
+
+    /**
+     * Apply the blur shape and strength of the currently displayed image to
+     * every image in the batch, each image receives its own copy of the config.
+     * The detected QR rects and the per-code censor toggles stay per-image.
+     */
+    private void applyBlurConfigToAll() {
+        if (isWorking()) {
+            return;
+        }
+        EditorState editorState = mEditorState.getValue();
+        if (editorState == null) {
+            return;
+        }
+        // materialize the current image's config first (a legacy-null config is
+        // initialized from the last used config), the other images must not be
+        // routed through getBlurConfig so a legacy-null config on them receives
+        // the current config instead of the session default
+        BlurConfig currentConfig = getBlurConfig(editorState, editorState.mCurrentIndex);
+        boolean changed = false;
+        for (ImageEditState imageEditState : editorState.mImageEditStates) {
+            BlurConfig blurConfig = imageEditState.getBlurConfig();
+            if (blurConfig == null || !blurConfig.equals(currentConfig)) {
+                // each state holder must own its config instance, a shared
+                // instance would be aliased across the serialized states
+                imageEditState.setBlurConfig(new BlurConfig(currentConfig));
                 changed = true;
             }
         }

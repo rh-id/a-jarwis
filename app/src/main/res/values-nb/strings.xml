@@ -44,6 +44,7 @@
     <string name="msg_discard_style_changes">Stilvalgene dine er ikke lagret. Vil du forkaste endringene?</string>
     <string name="style_original">Original</string>
     <string name="apply_to_all">Bruk stilen på alle</string>
+    <string name="apply_to_all_images">Bruk på alle bilder</string>
     <string name="loading_images_progress">Laster inn bilde… (%1$d/%2$d)</string>
     <string name="no_style_applied_">Ingen stil brukt: %s</string>
     <string name="title_share_no_style">Dele uten stil?</string>

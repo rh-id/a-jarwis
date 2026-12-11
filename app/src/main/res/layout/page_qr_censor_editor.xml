@@ -105,7 +105,6 @@
         </LinearLayout>
 
         <LinearLayout
-            android:id="@+id/container_pager"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/text_margin"
@@ -113,22 +112,33 @@
             android:orientation="horizontal">
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/button_censor_all"
+                android:id="@+id/button_apply_all"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:text="@string/apply_to_all_images" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/container_pager"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/button_censor_all"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
                 android:text="@string/censor_all" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/button_clear_all"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="@dimen/text_margin"
+                android:layout_weight="1"
                 android:text="@string/clear_all" />
-
-            <Space
-                android:layout_width="0dp"
-                android:layout_height="1dp"
-                android:layout_weight="1" />
 
             <androidx.appcompat.widget.AppCompatImageButton
                 android:id="@+id/button_prev_image"

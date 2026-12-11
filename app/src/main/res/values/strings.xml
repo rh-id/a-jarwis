@@ -48,6 +48,7 @@
     <string name="msg_discard_style_changes">Your style selection has not been saved. Discard the changes?</string>
     <string name="style_original">Original</string>
     <string name="apply_to_all">Apply style to all</string>
+    <string name="apply_to_all_images">Apply to all images</string>
     <string name="loading_images_progress">Loading image… (%1$d/%2$d)</string>
     <string name="no_style_applied_">No style applied: %s</string>
     <string name="title_share_no_style">Share without style?</string>
