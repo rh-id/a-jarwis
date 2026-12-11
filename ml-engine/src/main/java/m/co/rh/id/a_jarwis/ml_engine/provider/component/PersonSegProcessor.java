@@ -9,7 +9,6 @@ import org.opencv.core.Mat;
 import org.opencv.core.Scalar;
 import org.opencv.core.Size;
 import org.opencv.dnn.Dnn;
-import org.opencv.dnn.Net;
 import org.opencv.imgproc.Imgproc;
 
 import java.util.ArrayList;
@@ -38,7 +37,7 @@ import m.co.rh.id.alogger.ILogger;
  * and never used again, the {@link MLEngineInstance} cache recreates a fresh
  * processor on demand.
  */
-class PersonSegProcessor {
+class PersonSegProcessor extends NetProcessor {
     private static final String TAG = "PersonSegProcessor";
     /**
      * The model input resolution, the model is trained on an aspect distorting
@@ -54,55 +53,8 @@ class PersonSegProcessor {
     private static final double NORMALIZE_SCALE_FACTOR = 1.0 / 127.5;
     private static final Scalar NORMALIZE_MEAN = new Scalar(127.5, 127.5, 127.5);
 
-    private final ILogger mLogger;
-    private Net mModelNet;
-    private final String mTag;
-
     public PersonSegProcessor(String modelPath, ILogger logger) {
-        mModelNet = Dnn.readNetFromONNX(modelPath);
-        mLogger = logger;
-        mTag = modelPath.substring(modelPath.lastIndexOf("/") + 1);
-    }
-
-    /**
-     * Release the native network of this processor: the parsed model weights
-     * plus the dnn workspace OpenCV retains inside the net after the
-     * forward() calls. The OpenCV 5.0.0.1 Java bindings expose no public
-     * native delete for cv::dnn::Net ({@code Net.finalizeNet()} only prepares
-     * the inference session, it frees nothing), the native peer is deleted by
-     * the net wrapper's finalizer once this processor drops its reference —
-     * {@link MLEngineInstance} nudges the runtime right after releasing so
-     * the reclamation happens at that predictable point instead of an
-     * arbitrary later GC.
-     * <p>
-     * A released processor is dead: it must be discarded and never used
-     * again, the {@link MLEngineInstance} cache recreates a fresh processor
-     * on demand (the model file is re-parsed, a seconds-long operation).
-     * Releasing more than once is a safe no-op. Synchronized on the same
-     * monitor as {@link #computeMask(Bitmap)}, so a release can never run
-     * concurrently with an inference (that would be a native use-after-free
-     * when a provider dispose races an in-flight task).
-     */
-    public synchronized void release() {
-        if (mModelNet == null) {
-            return;
-        }
-        // this was the last strong reference to the net wrapper
-        mModelNet = null;
-    }
-
-    /**
-     * A released processor holds no net anymore: using it would be a bug of
-     * the caller (a released instance must be discarded, the engine instance
-     * recreates it on demand), fail fast with a clear message instead of a
-     * null native pointer deep inside the inference
-     */
-    private void checkNotReleased() {
-        if (mModelNet == null) {
-            throw new IllegalStateException(TAG
-                    + " already released, a released processor must be"
-                    + " discarded (MLEngineInstance recreates it on demand)");
-        }
+        super(modelPath, logger);
     }
 
     /**

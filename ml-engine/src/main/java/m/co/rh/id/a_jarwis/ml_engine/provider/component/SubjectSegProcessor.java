@@ -9,7 +9,6 @@ import org.opencv.core.Mat;
 import org.opencv.core.Scalar;
 import org.opencv.core.Size;
 import org.opencv.dnn.Dnn;
-import org.opencv.dnn.Net;
 import org.opencv.imgproc.Imgproc;
 
 import java.util.ArrayList;
@@ -32,7 +31,7 @@ import m.co.rh.id.alogger.ILogger;
  * model input (no letterbox), RGBA2RGB, then (x/255 - 0.5) with NO std
  * division. The normalization is done manually because blobFromImage only
  * supports a SCALAR mean subtracted before the scale factor (the
- * AiImageDetectProcessor manual pattern); the rembg mean/std are
+ * AIImageDetectProcessor manual pattern); the rembg mean/std are
  * channel-UNIFORM ((0.5, 0.5, 0.5) / (1.0, 1.0, 1.0)) and are applied as one
  * convertTo per split channel so the shape stays ready for per-channel
  * values.
@@ -54,6 +53,10 @@ import m.co.rh.id.alogger.ILogger;
  * → {@code hardenInterior} (re-solidify the translucent interior of the
  * ISNet output) → feather + upsample.
  * <p>
+ * Release/native footprint: ~1 GB native retained after the forwards
+ * (measured by the issue-#4 SPIKE #2) — this is why the processor cache is
+ * session-lifetime and the release-on-dispose + nudge pattern is mandatory.
+ * <p>
  * A processor instance must never have its {@link #computeMask(Bitmap)}
  * invoked concurrently, callers are expected to serialize their calls on
  * one instance (e.g. through a single-thread executor). Once
@@ -63,7 +66,7 @@ import m.co.rh.id.alogger.ILogger;
  * {@link MLEngineInstance#getSubjectSegProcessor()}, see the session-lifetime
  * memory law in the ModelType record).
  */
-class SubjectSegProcessor {
+class SubjectSegProcessor extends NetProcessor {
     private static final String TAG = "SubjectSegProcessor";
     /**
      * The fixed model input resolution, the model is trained on an aspect
@@ -121,79 +124,8 @@ class SubjectSegProcessor {
      */
     static final double RAW_SALIENCE_CONTRAST_MIN = 0.1;
 
-    private final ILogger mLogger;
-    private Net mModelNet;
-    private final String mTag;
-
     public SubjectSegProcessor(String modelPath, ILogger logger) {
-        mLogger = logger;
-        mTag = modelPath.substring(modelPath.lastIndexOf("/") + 1);
-        Net net;
-        try {
-            net = Dnn.readNetFromONNX(modelPath);
-            if (net.empty()) {
-                // readNetFromONNX does not reliably throw on an unparseable
-                // graph, an empty net is its silent failure form
-                net = null;
-            }
-        } catch (Exception e) {
-            // the load failure must surface as the IllegalStateException
-            // contract, not as a raw OpenCV exception escaping the
-            // constructor (the AiImageDetectProcessor form)
-            mLogger.e(TAG, "Failed to load " + mTag
-                    + " with the default DNN engine", e);
-            net = null;
-        }
-        if (net == null) {
-            throw new IllegalStateException("Failed to load " + mTag
-                    + " with the default DNN engine");
-        }
-        mModelNet = net;
-    }
-
-    /**
-     * Release the native network of this processor: the parsed model weights
-     * plus the dnn workspace OpenCV retains inside the net after the
-     * forward() calls (~1 GB native retained after the forwards, measured
-     * by the issue-#4 SPIKE #2 — this is why the processor cache is
-     * session-lifetime and the release-on-dispose + nudge pattern is
-     * mandatory). The OpenCV 5 Java bindings expose no public native delete
-     * for cv::dnn::Net ({@code Net.finalizeNet()} only prepares the
-     * inference session, it frees nothing), the native peer is deleted by
-     * the net wrapper's finalizer once this processor drops its reference —
-     * {@link MLEngineInstance} nudges the runtime right after releasing so
-     * the reclamation happens at that predictable point instead of an
-     * arbitrary later GC.
-     * <p>
-     * A released processor is dead: it must be discarded and never used
-     * again, the {@link MLEngineInstance} cache recreates a fresh processor
-     * on demand (the model file is re-parsed behind the native-heap settle,
-     * a seconds-long operation). Releasing more than once is a safe no-op.
-     * Synchronized on the same monitor as {@link #computeMask(Bitmap)}, so
-     * a release can never run concurrently with an inference (that would be
-     * a native use-after-free when a provider dispose races an in-flight
-     * task).
-     */
-    public synchronized void release() {
-        if (mModelNet == null) {
-            return;
-        }
-        // this was the last strong reference to the net wrapper
-        mModelNet = null;
-    }
-
-    /**
-     * A released processor holds no net anymore: using it would be a bug of
-     * the caller (a released instance must be discarded, the engine instance
-     * recreates it on demand), fail fast with a clear message instead of a
-     * null native pointer deep inside the inference
-     */
-    private void checkNotReleased() {
-        if (mModelNet == null) {
-            throw new IllegalStateException(TAG
-                    + " already released, a released processor must be"
-                    + " discarded (MLEngineInstance recreates it on demand)");
-        }
+        super(modelPath, logger);
     }
 
     /**
@@ -231,7 +163,7 @@ class SubjectSegProcessor {
             // manual rembg normalization (x/255 - 0.5 per channel, NO std
             // division): first the 0..1 scaling, then each split channel is
             // converted with the uniform mean offset (one convertTo per
-            // channel, the AiImageDetectProcessor pattern — blobFromImage
+            // channel, the AIImageDetectProcessor pattern — blobFromImage
             // cannot express this per-channel beta), then merged back
             scaled = new Mat();
             rgb.convertTo(scaled, CvType.CV_32F, NORMALIZE_SCALE_FACTOR, 0.0);

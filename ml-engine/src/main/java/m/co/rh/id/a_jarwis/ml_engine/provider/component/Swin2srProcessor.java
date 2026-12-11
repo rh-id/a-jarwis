@@ -12,7 +12,6 @@ import org.opencv.core.Mat;
 import org.opencv.core.Scalar;
 import org.opencv.core.Size;
 import org.opencv.dnn.Dnn;
-import org.opencv.dnn.Net;
 import org.opencv.imgproc.Imgproc;
 
 import java.util.ArrayList;
@@ -50,7 +49,7 @@ import m.co.rh.id.alogger.ILogger;
  * the suite's first forward is a cold 64x64 and green). 64-bit only
  * (32-bit SIGSEGVs in TBB); a released instance is dead.
  */
-class Swin2srProcessor {
+class Swin2srProcessor extends NetProcessor {
     private static final String TAG = "Swin2srProcessor";
     /**
      * The model's FIXED input tile side, pinned by the export (the -64 in
@@ -84,61 +83,8 @@ class Swin2srProcessor {
      */
     private static final long GIB = 1024L * 1024L * 1024L;
 
-    private final ILogger mLogger;
-    private Net mModelNet;
-    private final String mTag;
-
     public Swin2srProcessor(String modelPath, ILogger logger) {
-        mLogger = logger;
-        mTag = modelPath.substring(modelPath.lastIndexOf("/") + 1);
-        Net net;
-        try {
-            net = Dnn.readNetFromONNX(modelPath);
-            if (net.empty()) {
-                // readNetFromONNX does not reliably throw on an unparseable
-                // graph, an empty net is its silent failure form
-                net = null;
-            }
-        } catch (Exception e) {
-            // the load failure is a documented finding, it must surface as
-            // the IllegalStateException contract, not as a raw OpenCV
-            // exception escaping the constructor
-            mLogger.e(TAG, "Failed to load " + mTag
-                    + " with the default DNN engine", e);
-            net = null;
-        }
-        if (net == null) {
-            throw new IllegalStateException("Failed to load " + mTag
-                    + " with the default DNN engine");
-        }
-        mModelNet = net;
-    }
-
-    /**
-     * Release the native net (weights plus the dnn workspace OpenCV retains
-     * after forward()); the finalizer deletes the peer once this reference
-     * drops. A released processor is dead, recreated on demand by the
-     * engine cache; double release is a no-op, synchronized with the
-     * process methods.
-     */
-    public synchronized void release() {
-        if (mModelNet == null) {
-            return;
-        }
-        // this was the last strong reference to the net wrapper
-        mModelNet = null;
-    }
-
-    /**
-     * A released processor holds no net anymore: fail fast instead of a
-     * null native pointer deep inside the inference
-     */
-    private void checkNotReleased() {
-        if (mModelNet == null) {
-            throw new IllegalStateException(TAG
-                    + " already released, a released processor must be"
-                    + " discarded (MLEngineInstance recreates it on demand)");
-        }
+        super(modelPath, logger);
     }
 
     /**

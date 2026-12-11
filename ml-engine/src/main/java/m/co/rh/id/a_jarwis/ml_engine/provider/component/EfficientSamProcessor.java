@@ -8,7 +8,6 @@ import org.opencv.core.Mat;
 import org.opencv.core.Scalar;
 import org.opencv.core.Size;
 import org.opencv.dnn.Dnn;
-import org.opencv.dnn.Net;
 import org.opencv.imgproc.Imgproc;
 
 import java.util.ArrayList;
@@ -78,6 +77,13 @@ import m.co.rh.id.alogger.ILogger;
  * loss on a ~20%-width object → erase failure). This documentation records
  * why the 512 experiment is not coming back.
  * <p>
+ * Release/native footprint (measured on the 32-bit test emulator):
+ * ~604MB native is allocated after one forward at the 512 input and
+ * ~591MB at the 1024 input — the input reduction does NOT shrink the
+ * retained footprint (the decoder-side fixed 1024 buffers dominate) — and
+ * the release + reclaim nudge returns the process to ~15MB native with a
+ * re-detect on the recreated net working again.
+ * <p>
  * A processor instance must never have its
  * {@link #computeRawMask(Bitmap, float[][], float[], String)}
  * invoked concurrently, callers are expected to serialize their calls on one
@@ -86,7 +92,7 @@ import m.co.rh.id.alogger.ILogger;
  * and never used again, the {@link MLEngineInstance} cache recreates a fresh
  * processor on demand.
  */
-class EfficientSamProcessor {
+class EfficientSamProcessor extends NetProcessor {
     private static final String TAG = "EfficientSamProcessor";
     /**
      * The model INPUT resolution, the model is trained on an aspect
@@ -156,61 +162,8 @@ class EfficientSamProcessor {
      */
     private static final boolean SPIKE_LOG = false;
 
-    private final ILogger mLogger;
-    private Net mModelNet;
-    private final String mTag;
-
     public EfficientSamProcessor(String modelPath, ILogger logger) {
-        mModelNet = Dnn.readNetFromONNX(modelPath);
-        mLogger = logger;
-        mTag = modelPath.substring(modelPath.lastIndexOf("/") + 1);
-    }
-
-    /**
-     * Release the native network of this processor: the parsed model weights
-     * plus the large dnn workspace OpenCV retains inside the
-     * net after the forward() calls (measured on the 32-bit test emulator:
-     * ~604MB native allocated after one forward at the 512 input, ~591MB at
-     * the 1024 input — the input reduction does NOT shrink the retained
-     * footprint; the release+gc reclaim returns the process to ~15MB and a
-     * re-detect on the recreated net works). The
-     * OpenCV 5.0.0.1 Java bindings expose
-     * no public native delete for cv::dnn::Net ({@code Net.finalizeNet()}
-     * only prepares the inference session, it frees nothing), the native
-     * peer is deleted by the net wrapper's finalizer once this processor
-     * drops its reference — {@link MLEngineInstance} nudges the runtime right
-     * after releasing so the reclamation happens at that predictable point
-     * instead of an arbitrary later GC.
-     * <p>
-     * A released processor is dead: it must be discarded and never used
-     * again, the {@link MLEngineInstance} cache recreates a fresh processor
-     * on demand (the model file is re-parsed, a seconds-long operation).
-     * Releasing more than once is a safe no-op. Synchronized on the same
-     * monitor as {@link #computeRawMask(Bitmap, float[][], float[], String)},
-     * so a release can never run concurrently with an inference (that would
-     * be a native use-after-free when a page dispose races an in-flight
-     * task).
-     */
-    public synchronized void release() {
-        if (mModelNet == null) {
-            return;
-        }
-        // this was the last strong reference to the net wrapper
-        mModelNet = null;
-    }
-
-    /**
-     * A released processor holds no net anymore: using it would be a bug of
-     * the caller (a released instance must be discarded, the engine instance
-     * recreates it on demand), fail fast with a clear message instead of a
-     * null native pointer deep inside the inference
-     */
-    private void checkNotReleased() {
-        if (mModelNet == null) {
-            throw new IllegalStateException(TAG
-                    + " already released, a released processor must be"
-                    + " discarded (MLEngineInstance recreates it on demand)");
-        }
+        super(modelPath, logger);
     }
 
     /**

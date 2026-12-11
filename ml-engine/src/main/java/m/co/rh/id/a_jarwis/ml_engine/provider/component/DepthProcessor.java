@@ -9,7 +9,6 @@ import org.opencv.core.Mat;
 import org.opencv.core.Scalar;
 import org.opencv.core.Size;
 import org.opencv.dnn.Dnn;
-import org.opencv.dnn.Net;
 import org.opencv.imgproc.Imgproc;
 
 import java.util.ArrayList;
@@ -45,7 +44,7 @@ import m.co.rh.id.alogger.ILogger;
  * a bicubic resample — then /255 and the per-channel ImageNet
  * (x - mean) / std normalization. The normalization is done manually on a
  * CV_32FC3 Mat because blobFromImage only supports a SCALAR mean (the
- * AiImageDetectProcessor precedent): the pre-normalized Mat is wrapped into
+ * AIImageDetectProcessor precedent): the pre-normalized Mat is wrapped into
  * the blob with scalefactor 1.0, scalar mean 0 and swapRB false (the Mat is
  * already RGB-ordered). The output blob of this export is 3-D (1, H, W), so
  * the depth image is extracted through the
@@ -55,6 +54,10 @@ import m.co.rh.id.alogger.ILogger;
  * blob_.dims == 4, both of which would break here — never use them on this
  * blob.
  * <p>
+ * Release/native footprint: ~480-550 MB native for this ~99 MB fp32 net
+ * (measured by the issue-#6 spike) — the release-on-dispose + nudge pattern
+ * is mandatory here (the AI-detector precedent).
+ * <p>
  * A processor instance must never have its {@link #computeDepth(Bitmap)}
  * invoked concurrently, callers are expected to serialize their calls on one
  * instance (e.g. through a single-thread executor). Once
@@ -62,7 +65,7 @@ import m.co.rh.id.alogger.ILogger;
  * and never used again, the {@link MLEngineInstance} cache recreates a fresh
  * processor on demand.
  */
-class DepthProcessor {
+class DepthProcessor extends NetProcessor {
     private static final String TAG = "DepthProcessor";
     /**
      * The model input resolution lower bound of the lower-bound convention:
@@ -81,7 +84,7 @@ class DepthProcessor {
      * ImageNet normalization of the model input (RGB channel order), applied
      * per channel after the 0..1 scaling: (x/255 - mean) / std. Done manually
      * because blobFromImage only supports a SCALAR mean (same reason as the
-     * CLIP normalization in AiImageDetectProcessor)
+     * CLIP normalization in AIImageDetectProcessor)
      */
     private static final double[] IMAGE_NET_MEAN = {0.485, 0.456, 0.406};
     private static final double[] IMAGE_NET_STD = {0.229, 0.224, 0.225};
@@ -109,58 +112,8 @@ class DepthProcessor {
     private static final Scalar CLOSENESS_MIN = new Scalar(0.0);
     private static final Scalar CLOSENESS_MAX = new Scalar(1.0);
 
-    private final ILogger mLogger;
-    private Net mModelNet;
-    private final String mTag;
-
     public DepthProcessor(String modelPath, ILogger logger) {
-        mModelNet = Dnn.readNetFromONNX(modelPath);
-        mLogger = logger;
-        mTag = modelPath.substring(modelPath.lastIndexOf("/") + 1);
-    }
-
-    /**
-     * Release the native network of this processor: the parsed model weights
-     * plus the dnn workspace OpenCV retains inside the net after the
-     * forward() calls (~480-550 MB native for this ~99 MB fp32 net, measured
-     * by the issue-#6 spike — the release-on-dispose + nudge pattern is
-     * mandatory here, the AI-detector precedent). The OpenCV 5.0.0.1 Java
-     * bindings expose no public native delete for cv::dnn::Net
-     * ({@code Net.finalizeNet()} only prepares the inference session, it
-     * frees nothing), the native peer is deleted by the net wrapper's
-     * finalizer once this processor drops its reference —
-     * {@link MLEngineInstance} nudges the runtime right after releasing so
-     * the reclamation happens at that predictable point instead of an
-     * arbitrary later GC.
-     * <p>
-     * A released processor is dead: it must be discarded and never used
-     * again, the {@link MLEngineInstance} cache recreates a fresh processor
-     * on demand (the model file is re-parsed, a seconds-long operation).
-     * Releasing more than once is a safe no-op. Synchronized on the same
-     * monitor as {@link #computeDepth(Bitmap)}, so a release can never run
-     * concurrently with an inference (that would be a native use-after-free
-     * when a provider dispose races an in-flight task).
-     */
-    public synchronized void release() {
-        if (mModelNet == null) {
-            return;
-        }
-        // this was the last strong reference to the net wrapper
-        mModelNet = null;
-    }
-
-    /**
-     * A released processor holds no net anymore: using it would be a bug of
-     * the caller (a released instance must be discarded, the engine instance
-     * recreates it on demand), fail fast with a clear message instead of a
-     * null native pointer deep inside the inference
-     */
-    private void checkNotReleased() {
-        if (mModelNet == null) {
-            throw new IllegalStateException(TAG
-                    + " already released, a released processor must be"
-                    + " discarded (MLEngineInstance recreates it on demand)");
-        }
+        super(modelPath, logger);
     }
 
     /**
@@ -207,7 +160,7 @@ class DepthProcessor {
             Imgproc.resize(rgb, rgb, new Size(targetWidth, targetHeight),
                     0, 0, Imgproc.INTER_CUBIC);
             // per-channel ImageNet normalization, mirroring the manual
-            // normalization shape of AiImageDetectProcessor: first the 0..1
+            // normalization shape of AIImageDetectProcessor: first the 0..1
             // scaling, then the split channels are converted with
             // out = in * (1/std) - mean/std (one convertTo per channel),
             // then merged back
