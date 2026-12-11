@@ -489,7 +489,7 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
             }
         }
         // NOTE (deliberate, do not "fix"): there is NO PhotoRestoreEngine/net
-        // release here, unlike the SAM/LaMa/AiDetect editors. The NAFNet
+        // release here, unlike the SAM/LaMa/AIDetect editors. The NAFNet
         // net is app-lifetime cached (see MLEngineInstance): releasing it
         // would poison every later net in the process (measured OpenCV dnn
         // SEGV), so the cached net simply survives this page's disposal.

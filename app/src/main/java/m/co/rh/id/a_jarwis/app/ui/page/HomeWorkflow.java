@@ -27,7 +27,7 @@ import m.co.rh.id.a_jarwis.app.ui.page.nav.param.UriList;
 import m.co.rh.id.a_jarwis.base.constants.Routes;
 import m.co.rh.id.a_jarwis.base.provider.IStatefulViewProvider;
 import m.co.rh.id.a_jarwis.base.rx.RxDisposer;
-import m.co.rh.id.a_jarwis.ml_engine.provider.component.AiDetectEngine;
+import m.co.rh.id.a_jarwis.ml_engine.provider.component.AIDetectEngine;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.DepthEngine;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.FaceEngine;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.MagicEraserEngine;
@@ -69,7 +69,7 @@ class HomeWorkflow implements Serializable {
     private transient ProviderValue<FaceEngine> mFaceEngine;
     private transient ProviderValue<PersonSegEngine> mPersonSegEngine;
     private transient ProviderValue<MagicEraserEngine> mMagicEraserEngine;
-    private transient ProviderValue<AiDetectEngine> mAiDetectEngine;
+    private transient ProviderValue<AIDetectEngine> mAIDetectEngine;
     private transient ProviderValue<PhotoRestoreEngine> mPhotoRestoreEngine;
     private transient ProviderValue<DepthEngine> mDepthEngine;
     private transient ProviderValue<SubjectSegEngine> mSubjectSegEngine;
@@ -88,14 +88,14 @@ class HomeWorkflow implements Serializable {
         // logger and the RxDisposer are registerAsync but by the time the
         // home page is created (provideComponent runs) the provider startup
         // init has long landed, so the get() matches the sibling pages'
-        // idiom (QRScannerPage, AiDetectPage) and adds no main-thread block
+        // idiom (QRScannerPage, AIDetectPage) and adds no main-thread block
         mExecutorService = svProvider.get(ExecutorService.class);
         mRxDisposer = svProvider.get(RxDisposer.class);
         mLogger = svProvider.get(ILogger.class);
         mFaceEngine = svProvider.lazyGet(FaceEngine.class);
         mPersonSegEngine = svProvider.lazyGet(PersonSegEngine.class);
         mMagicEraserEngine = svProvider.lazyGet(MagicEraserEngine.class);
-        mAiDetectEngine = svProvider.lazyGet(AiDetectEngine.class);
+        mAIDetectEngine = svProvider.lazyGet(AIDetectEngine.class);
         mPhotoRestoreEngine = svProvider.lazyGet(PhotoRestoreEngine.class);
         mDepthEngine = svProvider.lazyGet(DepthEngine.class);
         mSubjectSegEngine = svProvider.lazyGet(SubjectSegEngine.class);
@@ -130,8 +130,8 @@ class HomeWorkflow implements Serializable {
                 REQUEST_CODE_IMAGE_MAGIC_ERASER);
     }
 
-    public void startAiDetect() {
-        requestWriteExternalStoragePermission(() -> startIfAiDetectModelsAvailable(() ->
+    public void startAIDetect() {
+        requestWriteExternalStoragePermission(() -> startIfAIDetectModelsAvailable(() ->
                 pickImage(REQUEST_CODE_IMAGE_AI_DETECT, false)), REQUEST_CODE_IMAGE_AI_DETECT);
     }
 
@@ -300,11 +300,11 @@ class HomeWorkflow implements Serializable {
         }, continueAction, "Magic eraser model availability check failed");
     }
 
-    private void startIfAiDetectModelsAvailable(ContinueAction continueAction) {
+    private void startIfAIDetectModelsAvailable(ContinueAction continueAction) {
         runModelAvailabilityGate(DISPOSABLE_AI_DETECT_GATE, () -> {
             ArrayList<String> missingModels = new ArrayList<>();
-            if (!mAiDetectEngine.get().isAvailable()) {
-                missingModels.add(mAiDetectEngine.get().aiDetectModelId());
+            if (!mAIDetectEngine.get().isAvailable()) {
+                missingModels.add(mAIDetectEngine.get().aiDetectModelId());
             }
             return missingModels;
         }, continueAction, "AI detect model availability check failed");
@@ -390,7 +390,7 @@ class HomeWorkflow implements Serializable {
         } else if (requestCode == REQUEST_CODE_IMAGE_MAGIC_ERASER) {
             startMagicEraser();
         } else if (requestCode == REQUEST_CODE_IMAGE_AI_DETECT) {
-            startAiDetect();
+            startAIDetect();
         } else if (requestCode == REQUEST_CODE_IMAGE_RESTORE) {
             startPhotoRestore();
         } else if (requestCode == REQUEST_CODE_IMAGE_LENS_BLUR) {
@@ -415,7 +415,7 @@ class HomeWorkflow implements Serializable {
         } else if (requestCode == REQUEST_CODE_IMAGE_MAGIC_ERASER) {
             pushMagicEraserEditor(data);
         } else if (requestCode == REQUEST_CODE_IMAGE_AI_DETECT) {
-            pushAiDetect(data);
+            pushAIDetect(data);
         } else if (requestCode == REQUEST_CODE_IMAGE_RESTORE) {
             pushPhotoRestoreEditor(data);
         } else if (requestCode == REQUEST_CODE_IMAGE_LENS_BLUR) {
@@ -503,7 +503,7 @@ class HomeWorkflow implements Serializable {
      * Push the AI image detector page, the detection works on a single
      * image so only the first picked uri is taken
      */
-    private void pushAiDetect(Intent data) {
+    private void pushAIDetect(Intent data) {
         List<Uri> pickedUris = collectPickedUris(data);
         if (pickedUris.isEmpty()) {
             return;

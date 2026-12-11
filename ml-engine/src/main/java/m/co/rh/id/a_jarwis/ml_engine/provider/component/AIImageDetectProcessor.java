@@ -9,7 +9,6 @@ import org.opencv.core.Mat;
 import org.opencv.core.Scalar;
 import org.opencv.core.Size;
 import org.opencv.dnn.Dnn;
-import org.opencv.dnn.Net;
 import org.opencv.imgproc.Imgproc;
 
 import java.util.ArrayList;
@@ -41,7 +40,7 @@ import m.co.rh.id.alogger.ILogger;
  * image is AI-generated: pFake in 0..1 (the sigmoid of the single output
  * logit), 1 - pFake is the real probability. The threshold policy (which
  * pFake counts as AI-generated) is deliberately NOT part of this
- * processor — the page-side band constants in AiDetectPage pick the
+ * processor — the page-side band constants in AIDetectPage pick the
  * operating point (LIKELY_AI &gt;= 0.75, LIKELY_REAL &lt;= 0.35),
  * calibrated by the issue-#12 on-device measurement.
  * <p>
@@ -73,8 +72,8 @@ import m.co.rh.id.alogger.ILogger;
  * and never used again, the {@link MLEngineInstance} cache recreates a fresh
  * processor on demand.
  */
-class AiImageDetectProcessor {
-    private static final String TAG = "AiImageDetectProcessor";
+class AIImageDetectProcessor extends NetProcessor {
+    private static final String TAG = "AIImageDetectProcessor";
     /**
      * The model input resolution, the center-crop target of the model
      * card's reference preprocessing: the aspect-preserving shortest-edge
@@ -104,75 +103,8 @@ class AiImageDetectProcessor {
      */
     private static final int LOGIT_COUNT = 1;
 
-    private final ILogger mLogger;
-    private Net mModelNet;
-    private final String mTag;
-
-    public AiImageDetectProcessor(String modelPath, ILogger logger) {
-        mLogger = logger;
-        mTag = modelPath.substring(modelPath.lastIndexOf("/") + 1);
-        Net net;
-        try {
-            net = Dnn.readNetFromONNX(modelPath);
-            if (net.empty()) {
-                // readNetFromONNX does not reliably throw on an unparseable
-                // graph, an empty net is its silent failure form
-                net = null;
-            }
-        } catch (Exception e) {
-            // the load failure is a documented spike checkpoint (issue
-            // #12), it must surface as the IllegalStateException contract,
-            // not as a raw OpenCV exception escaping the constructor
-            mLogger.e(TAG, "Failed to load " + mTag
-                    + " with the default DNN engine", e);
-            net = null;
-        }
-        if (net == null) {
-            throw new IllegalStateException("Failed to load " + mTag
-                    + " with the default DNN engine");
-        }
-        mModelNet = net;
-    }
-
-    /**
-     * Release the native network of this processor: the parsed model weights
-     * plus the dnn workspace OpenCV retains inside the net after the
-     * forward() calls. The OpenCV 5.0.0.1 Java bindings expose no public
-     * native delete for cv::dnn::Net ({@code Net.finalizeNet()} only prepares
-     * the inference session, it frees nothing), the native peer is deleted by
-     * the net wrapper's finalizer once this processor drops its reference —
-     * {@link MLEngineInstance} nudges the runtime right after releasing so
-     * the reclamation happens at that predictable point instead of an
-     * arbitrary later GC.
-     * <p>
-     * A released processor is dead: it must be discarded and never used
-     * again, the {@link MLEngineInstance} cache recreates a fresh processor
-     * on demand (the model file is re-parsed, a seconds-long operation).
-     * Releasing more than once is a safe no-op. Synchronized on the same
-     * monitor as {@link #classify(Bitmap)}, so a release can never run
-     * concurrently with an inference (that would be a native use-after-free
-     * when a provider dispose races an in-flight task).
-     */
-    public synchronized void release() {
-        if (mModelNet == null) {
-            return;
-        }
-        // this was the last strong reference to the net wrapper
-        mModelNet = null;
-    }
-
-    /**
-     * A released processor holds no net anymore: using it would be a bug of
-     * the caller (a released instance must be discarded, the engine instance
-     * recreates it on demand), fail fast with a clear message instead of a
-     * null native pointer deep inside the inference
-     */
-    private void checkNotReleased() {
-        if (mModelNet == null) {
-            throw new IllegalStateException(TAG
-                    + " already released, a released processor must be"
-                    + " discarded (MLEngineInstance recreates it on demand)");
-        }
+    public AIImageDetectProcessor(String modelPath, ILogger logger) {
+        super(modelPath, logger);
     }
 
     /**

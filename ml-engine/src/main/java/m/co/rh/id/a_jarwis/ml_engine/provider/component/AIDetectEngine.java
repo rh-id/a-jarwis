@@ -12,7 +12,7 @@ import m.co.rh.id.aprovider.ProviderValue;
  * real with a single probability (pFake in 0..1).
  * <p>
  * The facade exists so the :app pages never import org.opencv: the heavy
- * lifting is the {@link AiImageDetectProcessor} behind the
+ * lifting is the {@link AIImageDetectProcessor} behind the
  * {@link MLEngineInstance} cache, this engine only mediates access to it.
  * <p>
  * Lifecycle policy: the cached processor is created lazily on the first
@@ -22,20 +22,20 @@ import m.co.rh.id.aprovider.ProviderValue;
  * the inference (real, but far below the SAM/LaMa retained-workspace
  * levels that force the magic eraser's eager per-step releases). The
  * detector page releases the processor on dispose through {@link #release()}
- * (delegating to {@link MLEngineInstance#releaseAiImageDetectProcessor()}),
+ * (delegating to {@link MLEngineInstance#releaseAIImageDetectProcessor()}),
  * matching the FaceEditorPage releaseFaceModels precedent: the next
  * session lazily recreates the processor from the model file on demand.
  * <p>
  * The processing is a heavy native operation, callers are expected to run
  * it serialized (e.g. on a single background executor) and to never invoke
  * {@link #classify(Bitmap)} concurrently (the processor's
- * no-concurrent-calls contract, see AiImageDetectProcessor).
+ * no-concurrent-calls contract, see AIImageDetectProcessor).
  */
-public class AiDetectEngine {
+public class AIDetectEngine {
 
     private final ProviderValue<MLEngineInstance> mMLEngine;
 
-    public AiDetectEngine(Provider provider) {
+    public AIDetectEngine(Provider provider) {
         mMLEngine = provider.lazyGet(MLEngineInstance.class);
     }
 
@@ -69,17 +69,17 @@ public class AiDetectEngine {
      * 1 - result is the probability of the real class
      */
     public float classify(Bitmap input) {
-        return mMLEngine.get().getAiImageDetectProcessor().classify(input);
+        return mMLEngine.get().getAIImageDetectProcessor().classify(input);
     }
 
     /**
      * Release the cached processor (frees its native net, see
-     * {@link MLEngineInstance#releaseAiImageDetectProcessor()}), called by
+     * {@link MLEngineInstance#releaseAIImageDetectProcessor()}), called by
      * the detector page on dispose. The next {@link #classify(Bitmap)}
      * lazily recreates the processor from the model file on demand. A no-op
      * when no processor is cached.
      */
     public void release() {
-        mMLEngine.get().releaseAiImageDetectProcessor();
+        mMLEngine.get().releaseAIImageDetectProcessor();
     }
 }

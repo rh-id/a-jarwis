@@ -28,7 +28,7 @@ import m.co.rh.id.a_jarwis.app.ui.page.nav.param.UriList;
 import m.co.rh.id.a_jarwis.base.provider.IStatefulViewProvider;
 import m.co.rh.id.a_jarwis.base.provider.component.helper.ImageHelper;
 import m.co.rh.id.a_jarwis.base.rx.RxDisposer;
-import m.co.rh.id.a_jarwis.ml_engine.provider.component.AiDetectEngine;
+import m.co.rh.id.a_jarwis.ml_engine.provider.component.AIDetectEngine;
 import m.co.rh.id.alogger.ILogger;
 import m.co.rh.id.anavigator.NavRoute;
 import m.co.rh.id.anavigator.StatefulView;
@@ -55,15 +55,15 @@ import m.co.rh.id.aprovider.Provider;
  * The analyze pipeline (sampled decode + classify) runs as one RxJava
  * Single on the shared background executor behind a busy-guard progress
  * dialog, so a second analyze can never start while one is in flight (the
- * processor additionally serializes its calls, see AiDetectEngine). The
+ * processor additionally serializes its calls, see AIDetectEngine). The
  * cached processor is kept for the page session and released on dispose
- * (see the AiDetectEngine release policy). The route args (the picked uri)
+ * (see the AIDetectEngine release policy). The route args (the picked uri)
  * are the only persisted state: a process restore re-runs the pipeline
  * from them, the bitmap and the result live only in memory.
  */
-public class AiDetectPage extends StatefulView<Activity> implements RequireComponent<Provider>, NavOnBackPressed<Activity>, NavOnActivityResult<Activity> {
+public class AIDetectPage extends StatefulView<Activity> implements RequireComponent<Provider>, NavOnBackPressed<Activity>, NavOnActivityResult<Activity> {
 
-    private static final String TAG = "AiDetectPage";
+    private static final String TAG = "AIDetectPage";
 
     /**
      * Max dimension (longest side) of the decoded bitmap used for the
@@ -118,7 +118,7 @@ public class AiDetectPage extends StatefulView<Activity> implements RequireCompo
     private transient ILogger mLogger;
     private transient ExecutorService mExecutorService;
     private transient RxDisposer mRxDisposer;
-    private transient AiDetectEngine mAiDetectEngine;
+    private transient AIDetectEngine mAIDetectEngine;
     private transient ImageHelper mImageHelper;
     /**
      * Ownership token of the in-flight analyze result (re-initialized in
@@ -166,7 +166,7 @@ public class AiDetectPage extends StatefulView<Activity> implements RequireCompo
         mLogger = mSvProvider.get(ILogger.class);
         mExecutorService = mSvProvider.get(ExecutorService.class);
         mRxDisposer = mSvProvider.get(RxDisposer.class);
-        mAiDetectEngine = mSvProvider.get(AiDetectEngine.class);
+        mAIDetectEngine = mSvProvider.get(AIDetectEngine.class);
         mImageHelper = mSvProvider.get(ImageHelper.class);
         mPendingResult = new AtomicReference<>();
     }
@@ -224,15 +224,15 @@ public class AiDetectPage extends StatefulView<Activity> implements RequireCompo
         // release the cached processor with this page: the ~87 MB net plus
         // the dnn workspace OpenCV retains inside it must not stay reserved
         // after the page closes, the next session lazily re-parses the model
-        // file on demand (see the AiDetectEngine release policy). The
+        // file on demand (see the AIDetectEngine release policy). The
         // release runs on the background executor — it blocks on the
         // processor monitor while a forward may still be in flight (seconds
         // of main-thread stall otherwise) — the same dispose-time pattern
         // as MagicEraserEditorPage. The engine instance is captured first:
         // dispose nulls the page fields below while the submitted release
         // may run after them
-        if (mExecutorService != null && mAiDetectEngine != null) {
-            AiDetectEngine engine = mAiDetectEngine;
+        if (mExecutorService != null && mAIDetectEngine != null) {
+            AIDetectEngine engine = mAIDetectEngine;
             try {
                 mExecutorService.submit(engine::release);
             } catch (RejectedExecutionException e) {
@@ -255,7 +255,7 @@ public class AiDetectPage extends StatefulView<Activity> implements RequireCompo
         mLogger = null;
         mExecutorService = null;
         mRxDisposer = null;
-        mAiDetectEngine = null;
+        mAIDetectEngine = null;
         mImageHelper = null;
     }
 
@@ -332,7 +332,7 @@ public class AiDetectPage extends StatefulView<Activity> implements RequireCompo
         Bitmap bitmap = null;
         try {
             bitmap = mImageHelper.decodeDownscaledBitmap(sourceUri, PREVIEW_MAX_DIM);
-            float pFake = mAiDetectEngine.classify(bitmap);
+            float pFake = mAIDetectEngine.classify(bitmap);
             AnalyzeResult analyzeResult = new AnalyzeResult(bitmap, pFake);
             // register before emitting, the dispose cleanup recycles a
             // result the delivery never consumed (see mPendingResult)
@@ -406,7 +406,7 @@ public class AiDetectPage extends StatefulView<Activity> implements RequireCompo
 
     /**
      * Parse the picked image uri out of the route args (the home workflow
-     * pushes exactly one, see HomeWorkflow.pushAiDetect)
+     * pushes exactly one, see HomeWorkflow.pushAIDetect)
      *
      * @return the source uri, or null when the args hold no image
      */

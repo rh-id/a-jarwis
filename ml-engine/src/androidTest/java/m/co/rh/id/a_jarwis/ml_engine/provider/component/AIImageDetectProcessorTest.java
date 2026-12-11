@@ -24,7 +24,7 @@ import m.co.rh.id.alogger.ILogger;
 import m.co.rh.id.aprovider.Provider;
 
 /**
- * Instrumented test of {@link AiImageDetectProcessor}, which will execute on
+ * Instrumented test of {@link AIImageDetectProcessor}, which will execute on
  * an Android device (model auto-downloaded via {@link ModelTestHelper}).
  * It verifies the release contract of a directly constructed processor
  * (never through the shared cache): classify works, a released processor
@@ -38,7 +38,7 @@ import m.co.rh.id.aprovider.Provider;
  * spike records, not duplicated here.
  */
 @RunWith(AndroidJUnit4.class)
-public class AiImageDetectProcessorTest {
+public class AIImageDetectProcessorTest {
 
     private static Provider mMLEngineProvider;
     private static ILogger mLogger;
@@ -62,7 +62,7 @@ public class AiImageDetectProcessorTest {
 
     /**
      * The release contract of a directly constructed
-     * {@link AiImageDetectProcessor}: it must return a finite pFake, must
+     * {@link AIImageDetectProcessor}: it must return a finite pFake, must
      * refuse further inference once released (fail fast instead of touching
      * the freed native net) and releasing more than once must be a safe
      * no-op. The processor is constructed directly (never through the
@@ -72,7 +72,7 @@ public class AiImageDetectProcessorTest {
      */
     @Test
     public void aiImageDetectProcessor_releaseContract() {
-        AiImageDetectProcessor processor = new AiImageDetectProcessor(
+        AIImageDetectProcessor processor = new AIImageDetectProcessor(
                 mMLEngineProvider.get(MLEngineInstance.class)
                         .getModelFile(ModelType.AI_IMAGE_DETECT)
                         .getAbsolutePath(), mLogger);

@@ -35,7 +35,7 @@ import m.co.rh.id.aprovider.ProviderValue;
  * DELETE-FLOW NATIVE CACHE LAW — do NOT "fix" this later: {@link #deleteModel}
  * only deletes files and the usage record, it NEVER releases/evicts any
  * native processor cache (no STProcessor/PersonSeg/EfficientSam/Lama/
- * AiImageDetect/NafNet/Swin2sr/Depth/SubjectSeg/face releases).
+ * AIImageDetect/NafNet/Swin2sr/Depth/SubjectSeg/face releases).
  * app-lifetime processors are TEARDOWN POISON — releasing them outside the
  * dispose cascade SEGVs the next net's first forward (see
  * NafNetProcessor's teardown note and the MLEngineInstance cache javadocs).

@@ -170,7 +170,7 @@ The project follows a modular, layered architecture designed to separate concern
 ### Modules
 
 *   **`:app`**: The entry point. Contains all UI pages (home, the eight editors, QR scanner, AI detector), navigation registration, and the feature workflows.
-*   **`:ml-engine`**: The core intelligence. Encapsulates the logic engines (`FaceEngine`, `STEngine`, `QREngine`, `PersonSegEngine`, `DepthEngine`, `SubjectSegEngine`, `MagicEraserEngine`, `AiDetectEngine`, `PhotoRestoreEngine`), the AI model catalog with on-demand model download from Hugging Face (except IS-Net, which comes from the pinned rembg GitHub release), and background workers (`WorkManager`).
+*   **`:ml-engine`**: The core intelligence. Encapsulates the logic engines (`FaceEngine`, `STEngine`, `QREngine`, `PersonSegEngine`, `DepthEngine`, `SubjectSegEngine`, `MagicEraserEngine`, `AIDetectEngine`, `PhotoRestoreEngine`), the AI model catalog with on-demand model download from Hugging Face (except IS-Net, which comes from the pinned rembg GitHub release), and background workers (`WorkManager`).
 *   **`:base`**: Shared infrastructure. Contains DI setup (`a-provider` modules), utilities (`FileHelper`, `ImageHelper`, `MediaHelper`), common UI components, and the navigation route constants.
 *   **`:settings`**: In-app settings. Theme selection (light/dark/system, Material You dynamic colors), in-app log viewer, open-source licenses page (auto-generated at build time), version info, and a Storage page for managing the downloaded AI models (`ModelStorageManager` from `:ml-engine`, on which `:settings` depends).
 

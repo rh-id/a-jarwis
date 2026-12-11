@@ -140,7 +140,7 @@ public class MLEngineInstance implements ProviderDisposable {
      * never releases this cache (the teardown-poison law, see the mSTProcessors
      * javadoc)
      */
-    private final ConcurrentHashMap<ModelType, AiImageDetectProcessor> mAiImageDetectProcessors;
+    private final ConcurrentHashMap<ModelType, AIImageDetectProcessor> mAIImageDetectProcessors;
     /**
      * Lazy NAFNet deblur processor cache (keyed by model type for future
      * restore variants, the file is ~87 MB). App-lifetime per the
@@ -218,7 +218,7 @@ public class MLEngineInstance implements ProviderDisposable {
         mPersonSegProcessors = new ConcurrentHashMap<>();
         mEfficientSamProcessors = new ConcurrentHashMap<>();
         mLamaProcessors = new ConcurrentHashMap<>();
-        mAiImageDetectProcessors = new ConcurrentHashMap<>();
+        mAIImageDetectProcessors = new ConcurrentHashMap<>();
         mNafNetProcessors = new ConcurrentHashMap<>();
         mSwin2srProcessors = new ConcurrentHashMap<>();
         mDepthProcessors = new ConcurrentHashMap<>();
@@ -297,9 +297,9 @@ public class MLEngineInstance implements ProviderDisposable {
      *
      * @return the cached AI-generated-image detection processor
      */
-    AiImageDetectProcessor getAiImageDetectProcessor() {
-        return mAiImageDetectProcessors.computeIfAbsent(ModelType.AI_IMAGE_DETECT,
-                modelType -> new AiImageDetectProcessor(
+    AIImageDetectProcessor getAIImageDetectProcessor() {
+        return mAIImageDetectProcessors.computeIfAbsent(ModelType.AI_IMAGE_DETECT,
+                modelType -> new AIImageDetectProcessor(
                         requireModelFile(modelType).getAbsolutePath(), mLogger));
     }
 
@@ -521,16 +521,16 @@ public class MLEngineInstance implements ProviderDisposable {
 
     /**
      * Release the cached AI-generated-image detection processor (frees its
-     * native net, see {@link AiImageDetectProcessor#release()}): OpenCV dnn
+     * native net, see {@link AIImageDetectProcessor#release()}): OpenCV dnn
      * retains a large workspace inside the net after its inference, so the
-     * detector page releases the processor through AiDetectEngine.release()
+     * detector page releases the processor through AIDetectEngine.release()
      * when it is done detecting instead of keeping it for the app lifetime.
-     * The next {@link #getAiImageDetectProcessor()} lazily recreates the
+     * The next {@link #getAIImageDetectProcessor()} lazily recreates the
      * processor from the model file on demand.
      */
-    void releaseAiImageDetectProcessor() {
-        AiImageDetectProcessor processor =
-                mAiImageDetectProcessors.remove(ModelType.AI_IMAGE_DETECT);
+    void releaseAIImageDetectProcessor() {
+        AIImageDetectProcessor processor =
+                mAIImageDetectProcessors.remove(ModelType.AI_IMAGE_DETECT);
         if (processor != null) {
             processor.release();
             nudgeNativeReclaim();
@@ -629,7 +629,7 @@ public class MLEngineInstance implements ProviderDisposable {
     /**
      * Internal per-model availability gate: true when the model file of the
      * given type is downloaded and usable. The engine facades
-     * (FaceEngine, PersonSegEngine, MagicEraserEngine, AiDetectEngine,
+     * (FaceEngine, PersonSegEngine, MagicEraserEngine, AIDetectEngine,
      * PhotoRestoreEngine and the style-transfer facade) call it directly
      * through their engine-held MLEngineInstance handles, the instrumented
      * tests use it the same way (same package).
@@ -749,7 +749,7 @@ public class MLEngineInstance implements ProviderDisposable {
                 mLogger.e(TAG, "Failed to release an inpainting processor", e);
             }
         }
-        for (AiImageDetectProcessor processor : mAiImageDetectProcessors.values()) {
+        for (AIImageDetectProcessor processor : mAIImageDetectProcessors.values()) {
             try {
                 processor.release();
             } catch (Exception e) {
@@ -788,7 +788,7 @@ public class MLEngineInstance implements ProviderDisposable {
         mPersonSegProcessors.clear();
         mEfficientSamProcessors.clear();
         mLamaProcessors.clear();
-        mAiImageDetectProcessors.clear();
+        mAIImageDetectProcessors.clear();
         mNafNetProcessors.clear();
         mSwin2srProcessors.clear();
         mDepthProcessors.clear();
@@ -1148,7 +1148,7 @@ public class MLEngineInstance implements ProviderDisposable {
          * ImageNet mean/std normalization, fed pre-normalized
          * (blobFromImage scalefactor 1, scalar mean 0, swapRB false) because
          * blobFromImage only supports a SCALAR mean (the
-         * AiImageDetectProcessor manual-normalization precedent). Variant
+         * AIImageDetectProcessor manual-normalization precedent). Variant
          * NO-GOs kept for re-evaluation: fp16 (~49.6 MB,
          * https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/main/onnx/model_fp16.onnx)
          * fails inside the net (fastNorm CV_16F failure / resize2 assertion),

@@ -141,7 +141,7 @@ public class HomePage extends StatefulView<Activity> implements RequireComponent
         } else if (id == R.id.button_magic_eraser) {
             mWorkflow.startMagicEraser();
         } else if (id == R.id.button_ai_detect) {
-            mWorkflow.startAiDetect();
+            mWorkflow.startAIDetect();
         } else if (id == R.id.button_photo_restore) {
             mWorkflow.startPhotoRestore();
         } else if (id == R.id.button_lens_blur) {

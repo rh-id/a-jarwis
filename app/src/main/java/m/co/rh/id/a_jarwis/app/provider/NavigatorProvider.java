@@ -15,7 +15,7 @@ import java.util.Map;
 import m.co.rh.id.a_jarwis.R;
 import m.co.rh.id.a_jarwis.app.MainActivity;
 import m.co.rh.id.a_jarwis.app.ManageSpaceActivity;
-import m.co.rh.id.a_jarwis.app.ui.page.AiDetectPage;
+import m.co.rh.id.a_jarwis.app.ui.page.AIDetectPage;
 import m.co.rh.id.a_jarwis.settings.ui.page.DonationsPage;
 import m.co.rh.id.a_jarwis.app.ui.page.HomePage;
 import m.co.rh.id.a_jarwis.app.ui.page.QRScannerPage;
@@ -77,7 +77,7 @@ public class NavigatorProvider implements ProviderDisposable {
                 (args, activity) -> new BackgroundRemovalEditorPage());
         navMap.put(Routes.STYLE_EDITOR_PAGE, (args, activity) -> new StyleEditorPage());
         navMap.put(Routes.PHOTO_RESTORE_EDITOR_PAGE, (args, activity) -> new PhotoRestoreEditorPage());
-        navMap.put(Routes.AI_DETECT_PAGE, (args, activity) -> new AiDetectPage());
+        navMap.put(Routes.AI_DETECT_PAGE, (args, activity) -> new AIDetectPage());
         navMap.put(Routes.MODEL_DOWNLOAD_PAGE, (args, activity) -> new ModelDownloadDialog());
         navMap.put(Routes.SETTINGS_PAGE, (args, activity) -> new SettingsPage());
         navMap.put(Routes.DONATIONS_PAGE, (args, activity) -> new DonationsPage());
