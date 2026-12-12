@@ -22,6 +22,7 @@ import org.junit.BeforeClass;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Locale;
@@ -73,7 +74,12 @@ public class MediaHelperTest {
                     InstrumentationRegistry.getInstrumentation().getUiAutomation()
                             .executeShellCommand("pm grant " + appContext.getPackageName()
                                     + " android.permission.WRITE_EXTERNAL_STORAGE"))) {
-                commandOutput.readAllBytes();
+                ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+                byte[] chunk = new byte[8192];
+                int n;
+                while ((n = commandOutput.read(chunk)) != -1) {
+                    buffer.write(chunk, 0, n);
+                }
             } catch (IOException e) {
                 // a failed output drain must not fail the test setup
             }
