@@ -40,4 +40,5 @@
     <string name="msg_storage_download_confirm">Omtrent %1$s vert lasta ned over Internett. Framdrifta vert vist i denne lista.</string>
     <string name="msg_storage_download_failed">Klarte ikkje å lasta ned modellen</string>
     <string name="storage_download_progress">Lastar ned… %1$d%%</string>
+    <string name="settings_storage_download_unmetered_only">Last ned modellar berre via Wi-Fi</string>
 </resources>

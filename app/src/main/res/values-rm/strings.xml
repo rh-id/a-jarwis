@@ -7,6 +7,7 @@
     <string name="downloading_model">Telechargiament dal model…</string>
     <string name="download_progress_">%1$d%% (%2$s / %3$s)</string>
     <string name="download_failed">Il telechargiament n\'ha betg funcziunà. Controlla tia connexiun a l\'internet ed empruva anc ina giada.</string>
+    <string name="msg_download_stopped_by_system">Telechargiar fermà dal sistem (%1$s)</string>
     <string name="home">Charta da partenza</string>
     <string name="title_blur_face">Sfumar la ftgna</string>
     <string name="title_nst_apply_image">Applitgar il transfert da stil neural</string>

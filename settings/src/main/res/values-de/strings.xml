@@ -40,4 +40,5 @@
     <string name="msg_storage_download_confirm">Es werden etwa %1$s über das Internet heruntergeladen. Der Fortschritt wird in dieser Liste angezeigt.</string>
     <string name="msg_storage_download_failed">Herunterladen des Modells fehlgeschlagen</string>
     <string name="storage_download_progress">Wird heruntergeladen… %1$d%%</string>
+    <string name="settings_storage_download_unmetered_only">Modelle nur über WLAN herunterladen</string>
 </resources>

@@ -40,4 +40,5 @@
     <string name="msg_storage_download_confirm">Ini akan mengunduh sekitar %1$s melalui internet. Progresnya ditampilkan di daftar ini.</string>
     <string name="msg_storage_download_failed">Gagal mengunduh model</string>
     <string name="storage_download_progress">Mengunduh… %1$d%%</string>
+    <string name="settings_storage_download_unmetered_only">Unduh model hanya melalui Wi-Fi</string>
 </resources>

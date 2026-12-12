@@ -8,6 +8,7 @@ import static org.junit.Assert.assertTrue;
 import android.content.Context;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.work.NetworkType;
 import androidx.work.WorkInfo;
 import androidx.work.WorkManager;
 
@@ -128,13 +129,15 @@ public class ModelStorageManagerTest {
 
             // the unknown id contract mirrors deleteModel
             try {
-                storageManager.startDownload("unknown-model-id");
+                storageManager.startDownload("unknown-model-id",
+                        NetworkType.CONNECTED);
                 throw new AssertionError("Unknown model id did not throw");
             } catch (IllegalArgumentException expected) {
                 // expected, the enqueue refuses ids outside the catalog
             }
 
-            storageManager.startDownload(ModelType.FACE_DETECT.getId());
+            storageManager.startDownload(ModelType.FACE_DETECT.getId(),
+                    NetworkType.CONNECTED);
             List<WorkInfo> workInfos = workManager.getWorkInfosForUniqueWork(
                             ModelDownloadWorker.uniqueWorkName(
                                     ModelType.FACE_DETECT.getId()))
@@ -152,7 +155,8 @@ public class ModelStorageManagerTest {
 
             // KEEP semantics: a re-enqueue while pending is a no-op, the
             // unique work stays a single ENQUEUED record
-            storageManager.startDownload(ModelType.FACE_DETECT.getId());
+            storageManager.startDownload(ModelType.FACE_DETECT.getId(),
+                    NetworkType.CONNECTED);
             List<WorkInfo> workInfosAfterReenqueue =
                     workManager.getWorkInfosForUniqueWork(
                             ModelDownloadWorker.uniqueWorkName(

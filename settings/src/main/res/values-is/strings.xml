@@ -40,4 +40,5 @@
     <string name="msg_storage_download_confirm">Um %1$s verðu niðursett af internetinu. Framvindan birtist í þessum lista.</string>
     <string name="msg_storage_download_failed">Mistókst að niðurhala líkaninu</string>
     <string name="storage_download_progress">Niðurhleður… %1$d%%</string>
+    <string name="settings_storage_download_unmetered_only">Niðurhala líkönum aðeins yfir Wi-Fi</string>
 </resources>

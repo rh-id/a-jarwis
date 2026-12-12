@@ -41,4 +41,5 @@
     <string name="msg_storage_download_confirm">This will download approximately %1$s over the internet. The progress shows in this list.</string>
     <string name="msg_storage_download_failed">Failed to download the model</string>
     <string name="storage_download_progress">Downloading… %1$d%%</string>
+    <string name="settings_storage_download_unmetered_only">Download models on Wi-Fi only</string>
 </resources>

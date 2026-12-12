@@ -40,4 +40,5 @@
     <string name="msg_storage_download_confirm">Vegn telechargià enturn %1$s sur internet. Il progress vegn mussà en questa glista.</string>
     <string name="msg_storage_download_failed">Error tar il telechargiar dal model</string>
     <string name="storage_download_progress">En telechargiament… %1$d%%</string>
+    <string name="settings_storage_download_unmetered_only">Telechargiar models mo sur Wi-Fi</string>
 </resources>

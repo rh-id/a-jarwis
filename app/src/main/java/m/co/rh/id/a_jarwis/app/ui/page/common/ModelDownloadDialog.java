@@ -29,9 +29,11 @@ import m.co.rh.id.a_jarwis.base.rx.RxDisposer;
 import m.co.rh.id.a_jarwis.ml_engine.model.ModelDownloadError;
 import m.co.rh.id.a_jarwis.ml_engine.model.ModelDownloadProgress;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.MLEngineInstance;
+import m.co.rh.id.a_jarwis.ml_engine.provider.component.ModelDownloadStopReasonLogger;
 import m.co.rh.id.a_jarwis.ml_engine.provider.notifier.ModelChangeNotifier;
 import m.co.rh.id.a_jarwis.ml_engine.workmanager.ModelDownloadWorker;
 import m.co.rh.id.a_jarwis.ml_engine.workmanager.Params;
+import m.co.rh.id.a_jarwis.settings.provider.component.SettingsSharedPreferences;
 import m.co.rh.id.alogger.ILogger;
 import m.co.rh.id.anavigator.NavRoute;
 import m.co.rh.id.anavigator.StatefulViewDialog;
@@ -57,9 +59,11 @@ public class ModelDownloadDialog extends StatefulViewDialog<Activity> implements
 
     private transient Provider mSvProvider;
     private transient ILogger mLogger;
+    private transient ModelDownloadStopReasonLogger mStopReasonLogger;
     private transient WorkManager mWorkManager;
     private transient RxDisposer mRxDisposer;
     private transient ModelChangeNotifier mModelChangeNotifier;
+    private transient SettingsSharedPreferences mSettingsSharedPreferences;
     private transient ProviderValue<MLEngineInstance> mMLEngineInstance;
 
     private transient AlertDialog mAlertDialog;
@@ -76,9 +80,12 @@ public class ModelDownloadDialog extends StatefulViewDialog<Activity> implements
     public void provideComponent(Provider provider) {
         mSvProvider = provider.get(IStatefulViewProvider.class);
         mLogger = mSvProvider.get(ILogger.class);
+        mStopReasonLogger = mSvProvider.get(ModelDownloadStopReasonLogger.class);
         mWorkManager = mSvProvider.get(WorkManager.class);
         mRxDisposer = mSvProvider.get(RxDisposer.class);
         mModelChangeNotifier = mSvProvider.get(ModelChangeNotifier.class);
+        mSettingsSharedPreferences =
+                mSvProvider.get(SettingsSharedPreferences.class);
         mMLEngineInstance = mSvProvider.lazyGet(MLEngineInstance.class);
     }
 
@@ -159,7 +166,9 @@ public class ModelDownloadDialog extends StatefulViewDialog<Activity> implements
         mTextProgress.setText(activity.getString(R.string.downloading_model));
         attachObservers();
         for (String modelId : mModels) {
-            ModelDownloadWorker.enqueue(mWorkManager, modelId);
+            ModelDownloadWorker.enqueue(mWorkManager, modelId,
+                    ModelDownloadWorker.networkTypeFor(
+                            mSettingsSharedPreferences.isDownloadUnmeteredOnly()));
         }
     }
 
@@ -205,6 +214,12 @@ public class ModelDownloadDialog extends StatefulViewDialog<Activity> implements
                                     mLogger.e(TAG, "Failed to query the work info of model "
                                             + modelId, throwable);
                                 } else if (workInfos != null && !workInfos.isEmpty()) {
+                                    // a system stop puts the work back to
+                                    // ENQUEUED with a stop reason (and empty
+                                    // output) — surface it in the log, dedup
+                                    // keeps the repeated seeds silent
+                                    mStopReasonLogger.logStopReason(modelId,
+                                            pickCurrentWorkInfo(workInfos));
                                     seedModelState(modelId, workInfos);
                                     // disk check stays active on the seeding path:
                                     // WorkInfo may say RUNNING while the file already
@@ -246,6 +261,8 @@ public class ModelDownloadDialog extends StatefulViewDialog<Activity> implements
                 modelState.state = DownloadState.FAILED;
                 modelState.errorMessage = currentWorkInfo.getOutputData()
                         .getString(Params.ERROR_MESSAGE);
+                modelState.stopReason =
+                        mStopReasonLogger.stopReasonOf(currentWorkInfo);
                 break;
             case RUNNING:
             case ENQUEUED:
@@ -373,7 +390,7 @@ public class ModelDownloadDialog extends StatefulViewDialog<Activity> implements
         }
         if (anyFailed) {
             mProgressBar.setIndeterminate(true);
-            mTextProgress.setText(activity.getString(R.string.download_failed));
+            mTextProgress.setText(buildFailureText(activity));
             mAlertDialog.getButton(AlertDialog.BUTTON_POSITIVE).setText(R.string.retry);
             mAlertDialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
         } else if (allSucceeded) {
@@ -400,6 +417,32 @@ public class ModelDownloadDialog extends StatefulViewDialog<Activity> implements
                 mTextProgress.setText(activity.getString(R.string.downloading_model));
             }
         }
+    }
+
+    /**
+     * Failure line of the progress text: the plain "Download failed" unless
+     * a tracked model failed with the worker's cancelled-run output marker
+     * AND a system stop recorded on its seeded WorkInfo — then the
+     * localized system-stop text is appended (e.g. "Download failed —
+     * Download stopped by system (CONSTRAINT_CONNECTIVITY)"), the
+     * realistic path being a constraint stop like a Wi-Fi drop mid-transfer
+     */
+    private String buildFailureText(Activity activity) {
+        for (String modelId : mModels) {
+            ModelState modelState = mModelStateMap == null
+                    ? null : mModelStateMap.get(modelId);
+            if (modelState == null || modelState.state != DownloadState.FAILED) {
+                continue;
+            }
+            if (ModelDownloadWorker.ERROR_CANCELLED.equals(modelState.errorMessage)
+                    && modelState.stopReason != WorkInfo.STOP_REASON_NOT_STOPPED) {
+                return activity.getString(R.string.download_failed)
+                        + " — "
+                        + activity.getString(R.string.msg_download_stopped_by_system,
+                        mStopReasonLogger.stopReasonName(modelState.stopReason));
+            }
+        }
+        return activity.getString(R.string.download_failed);
     }
 
     /**
@@ -438,9 +481,11 @@ public class ModelDownloadDialog extends StatefulViewDialog<Activity> implements
             mSvProvider = null;
         }
         mLogger = null;
+        mStopReasonLogger = null;
         mWorkManager = null;
         mRxDisposer = null;
         mModelChangeNotifier = null;
+        mSettingsSharedPreferences = null;
         mMLEngineInstance = null;
     }
 
@@ -464,9 +509,17 @@ public class ModelDownloadDialog extends StatefulViewDialog<Activity> implements
         private long bytesDone;
         private long bytesTotal;
         private String errorMessage;
+        /**
+         * Stop reason recorded on the seeded FAILED WorkInfo (only meaningful
+         * together with the {@link ModelDownloadWorker#ERROR_CANCELLED}
+         * output marker), the non-stopped sentinel otherwise — never a
+         * literal 0
+         */
+        private int stopReason;
 
         private ModelState() {
             state = DownloadState.UNKNOWN;
+            stopReason = WorkInfo.STOP_REASON_NOT_STOPPED;
         }
     }
 

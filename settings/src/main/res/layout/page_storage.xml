@@ -22,6 +22,20 @@
             android:orientation="vertical"
             android:showDividers="middle">
 
+            <!-- margins (not padding) so the Material 3 48dp touch-target
+                 centering shifts the whole row (thumb + text) in line with
+                 the page grid, mirroring menu_theme.xml's container padding;
+                 dividers still span via dividerPadding -->
+            <com.google.android.material.checkbox.MaterialCheckBox
+                android:id="@+id/switch_download_unmetered_only"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/text_margin"
+                android:layout_marginTop="8dp"
+                android:layout_marginEnd="@dimen/text_margin"
+                android:layout_marginBottom="8dp"
+                android:text="@string/settings_storage_download_unmetered_only" />
+
             <!-- the whole top section (downloaded/free space/delete all +
                  cache rows) grouped into one filled Material 3 card: tonal
                  surface that follows the dynamic-color palette, default

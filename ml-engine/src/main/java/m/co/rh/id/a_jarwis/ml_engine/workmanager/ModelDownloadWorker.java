@@ -19,6 +19,7 @@ import m.co.rh.id.a_jarwis.base.BaseApplication;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.ModelChecksumException;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.ModelDownloadCancelledException;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.ModelDownloader;
+import m.co.rh.id.a_jarwis.ml_engine.provider.component.ModelDownloadStopReasonLogger;
 import m.co.rh.id.a_jarwis.ml_engine.provider.notifier.ModelChangeNotifier;
 import m.co.rh.id.alogger.ILogger;
 import m.co.rh.id.aprovider.Provider;
@@ -50,6 +51,13 @@ public class ModelDownloadWorker extends Worker {
     private static final String UNIQUE_WORK_NAME_PREFIX = "model-download-";
     private static final long BACKOFF_DELAY_SECONDS = 30;
 
+    /**
+     * Output marker ({@link Params#ERROR_MESSAGE}) of a cancelled (stopped)
+     * run, lets a caller inspecting the WorkInfo tell the cancellation apart
+     * from a real failure
+     */
+    public static final String ERROR_CANCELLED = "Download cancelled";
+
     public ModelDownloadWorker(@NonNull Context context, @NonNull WorkerParameters workerParams) {
         super(context, workerParams);
     }
@@ -59,6 +67,8 @@ public class ModelDownloadWorker extends Worker {
     public Result doWork() {
         Provider provider = BaseApplication.of(getApplicationContext()).getProvider();
         ILogger logger = provider.get(ILogger.class);
+        ModelDownloadStopReasonLogger stopReasonLogger =
+                provider.get(ModelDownloadStopReasonLogger.class);
         ModelChangeNotifier modelChangeNotifier = provider.get(ModelChangeNotifier.class);
         String modelId = getInputData().getString(Params.MODEL_TYPE);
         if (modelId == null) {
@@ -72,6 +82,9 @@ public class ModelDownloadWorker extends Worker {
         try {
             modelDownloader.download(getApplicationContext(), modelId, this::isStopped);
             logger.i(TAG, "Model downloaded: " + modelId);
+            // terminal success: reset the stop-reason dedup (see
+            // ModelDownloadStopReasonLogger) so a later identical stop logs again
+            stopReasonLogger.clear(modelId);
             return Result.success();
         } catch (ModelDownloadCancelledException e) {
             logger.d(TAG, "Download of model " + modelId + " was cancelled");
@@ -86,6 +99,9 @@ public class ModelDownloadWorker extends Worker {
             // permanent failure, downloading again from the same url will not help,
             // the failed event is emitted by ModelDownloader
             logger.e(TAG, "Model " + modelId + " failed checksum validation", e);
+            // terminal failure: reset the stop-reason dedup (see
+            // ModelDownloadStopReasonLogger)
+            stopReasonLogger.clear(modelId);
             return Result.failure(new Data.Builder()
                     .putString(Params.ERROR_MESSAGE, e.getMessage())
                     .build());
@@ -98,6 +114,9 @@ public class ModelDownloadWorker extends Worker {
             }
             logger.e(TAG, "Unknown model id: " + modelId);
             modelChangeNotifier.downloadFailed(modelId, e.getMessage());
+            // terminal failure: reset the stop-reason dedup (see
+            // ModelDownloadStopReasonLogger)
+            stopReasonLogger.clear(modelId);
             return Result.failure(new Data.Builder()
                     .putString(Params.ERROR_MESSAGE, e.getMessage())
                     .build());
@@ -125,7 +144,7 @@ public class ModelDownloadWorker extends Worker {
     @NonNull
     private static Result cancelledResult() {
         return Result.failure(new Data.Builder()
-                .putString(Params.ERROR_MESSAGE, "Download cancelled")
+                .putString(Params.ERROR_MESSAGE, ERROR_CANCELLED)
                 .build());
     }
 
@@ -140,19 +159,36 @@ public class ModelDownloadWorker extends Worker {
      * Enqueue a one time download work for the model behind the given opaque
      * model id, does nothing when the same work is still pending/running
      * (ExistingWorkPolicy.KEEP)
+     *
+     * @param networkType required network type of the download work (see
+     *                    {@link #networkTypeFor(boolean)})
      */
-    public static void enqueue(WorkManager workManager, String modelId) {
+    public static void enqueue(WorkManager workManager, String modelId,
+                               NetworkType networkType) {
         OneTimeWorkRequest oneTimeWorkRequest = new OneTimeWorkRequest.Builder(ModelDownloadWorker.class)
                 .setInputData(new Data.Builder()
                         .putString(Params.MODEL_TYPE, modelId)
                         .build())
                 .setConstraints(new Constraints.Builder()
-                        .setRequiredNetworkType(NetworkType.CONNECTED)
+                        .setRequiredNetworkType(networkType)
                         .build())
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL,
                         BACKOFF_DELAY_SECONDS, TimeUnit.SECONDS)
                 .build();
         workManager.enqueueUniqueWork(uniqueWorkName(modelId), ExistingWorkPolicy.KEEP,
                 oneTimeWorkRequest);
+    }
+
+    /**
+     * Maps the "download models on Wi-Fi only" setting to the WorkManager
+     * network constraint: the default (false) keeps the legacy behavior (any
+     * connected network), the opt-in restricts the transfer to unmetered
+     * (Wi-Fi) networks
+     *
+     * @param unmeteredOnly the download-unmetered-only setting value
+     * @return the required network type for the download work
+     */
+    public static NetworkType networkTypeFor(boolean unmeteredOnly) {
+        return unmeteredOnly ? NetworkType.UNMETERED : NetworkType.CONNECTED;
     }
 }

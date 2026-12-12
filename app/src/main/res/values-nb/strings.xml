@@ -7,6 +7,7 @@
     <string name="downloading_model">Laster ned modell…</string>
     <string name="download_progress_">%1$d%% (%2$s / %3$s)</string>
     <string name="download_failed">Nedlasting mislyktes. Sjekk internettforbindelsen din og prøv igjen.</string>
+    <string name="msg_download_stopped_by_system">Nedlasting stoppet av systemet (%1$s)</string>
     <string name="home">Hjem</string>
     <string name="title_blur_face">Slør ansikt</string>
     <string name="title_nst_apply_image">Bruk nevral stiloverføring</string>

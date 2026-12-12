@@ -7,6 +7,7 @@
     <string name="downloading_model">Modell wird heruntergeladen…</string>
     <string name="download_progress_">%1$d%% (%2$s / %3$s)</string>
     <string name="download_failed">Download fehlgeschlagen. Überprüfen Sie Ihre Internetverbindung und versuchen Sie es erneut.</string>
+    <string name="msg_download_stopped_by_system">Download durch System angehalten (%1$s)</string>
     <string name="home">Start</string>
     <string name="title_blur_face">Gesicht weichzeichnen</string>
     <string name="title_nst_apply_image">Neuronalen Stiltransfer anwenden</string>

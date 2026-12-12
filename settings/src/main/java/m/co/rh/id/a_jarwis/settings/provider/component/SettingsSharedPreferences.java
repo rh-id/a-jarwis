@@ -16,6 +16,8 @@ public class SettingsSharedPreferences {
     public static final boolean DEFAULT_DYNAMIC_COLORS_ENABLED = true;
     /** Default: JPEG compress quality used when saving an edited image to the gallery. */
     public static final int DEFAULT_SAVE_QUALITY = 95;
+    /** Default: model downloads are allowed on ANY network (the Wi-Fi-only restriction is opt-in). */
+    public static final boolean DEFAULT_DOWNLOAD_UNMETERED_ONLY = false;
     private ExecutorService mExecutorService;
     private SharedPreferences mSharedPreferences;
 
@@ -25,6 +27,8 @@ public class SettingsSharedPreferences {
     private String mDynamicColorsEnabledKey;
     private BehaviorSubject<Integer> mSaveQuality;
     private String mSaveQualityKey;
+    private BehaviorSubject<Boolean> mDownloadUnmeteredOnly;
+    private String mDownloadUnmeteredOnlyKey;
 
     public SettingsSharedPreferences(Provider provider) {
         mExecutorService = provider.get(ExecutorService.class);
@@ -33,6 +37,8 @@ public class SettingsSharedPreferences {
         mSelectedTheme = BehaviorSubject.createDefault(-1);
         mDynamicColorsEnabled = BehaviorSubject.createDefault(DEFAULT_DYNAMIC_COLORS_ENABLED);
         mSaveQuality = BehaviorSubject.createDefault(DEFAULT_SAVE_QUALITY);
+        mDownloadUnmeteredOnly =
+                BehaviorSubject.createDefault(DEFAULT_DOWNLOAD_UNMETERED_ONLY);
         initValue();
     }
 
@@ -58,6 +64,13 @@ public class SettingsSharedPreferences {
                 mSaveQualityKey,
                 mSaveQuality.getValue());
         setSaveQuality(saveQuality);
+
+        mDownloadUnmeteredOnlyKey = SHARED_PREFERENCES_NAME
+                + ".downloadUnmeteredOnly";
+        boolean downloadUnmeteredOnly = mSharedPreferences.getBoolean(
+                mDownloadUnmeteredOnlyKey,
+                mDownloadUnmeteredOnly.getValue());
+        setDownloadUnmeteredOnly(downloadUnmeteredOnly);
     }
 
     private void selectedTheme(int setting) {
@@ -113,5 +126,25 @@ public class SettingsSharedPreferences {
 
     public Flowable<Integer> getSaveQualityFlow() {
         return Flowable.fromObservable(mSaveQuality, BackpressureStrategy.BUFFER);
+    }
+
+    private void downloadUnmeteredOnly(boolean enabled) {
+        mDownloadUnmeteredOnly.onNext(enabled);
+        mExecutorService.execute(() ->
+                mSharedPreferences.edit().putBoolean(mDownloadUnmeteredOnlyKey, enabled)
+                        .commit());
+    }
+
+    public void setDownloadUnmeteredOnly(boolean enabled) {
+        downloadUnmeteredOnly(enabled);
+    }
+
+    public boolean isDownloadUnmeteredOnly() {
+        Boolean current = mDownloadUnmeteredOnly.getValue();
+        return current != null ? current : DEFAULT_DOWNLOAD_UNMETERED_ONLY;
+    }
+
+    public Flowable<Boolean> getDownloadUnmeteredOnlyFlow() {
+        return Flowable.fromObservable(mDownloadUnmeteredOnly, BackpressureStrategy.BUFFER);
     }
 }

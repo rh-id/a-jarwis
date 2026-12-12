@@ -18,6 +18,7 @@ import android.widget.Toast;
 import androidx.appcompat.app.AlertDialog;
 
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.checkbox.MaterialCheckBox;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -38,7 +39,9 @@ import m.co.rh.id.a_jarwis.ml_engine.model.ModelDownloadProgress;
 import m.co.rh.id.a_jarwis.ml_engine.model.ModelStorageEntry;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.ModelStorageManager;
 import m.co.rh.id.a_jarwis.ml_engine.provider.notifier.ModelChangeNotifier;
+import m.co.rh.id.a_jarwis.ml_engine.workmanager.ModelDownloadWorker;
 import m.co.rh.id.a_jarwis.settings.R;
+import m.co.rh.id.a_jarwis.settings.provider.component.SettingsSharedPreferences;
 import m.co.rh.id.alogger.ILogger;
 import m.co.rh.id.anavigator.StatefulView;
 import m.co.rh.id.anavigator.annotation.NavInject;
@@ -79,6 +82,7 @@ public class StoragePage extends StatefulView<Activity> implements RequireCompon
     private transient RxDisposer mRxDisposer;
     private transient FileHelper mFileHelper;
     private transient ModelStorageManager mModelStorageManager;
+    private transient SettingsSharedPreferences mSettingsSharedPreferences;
     /**
      * Live download event source of the page: the progress flow drives the
      * per-row percent updates through {@link #mRowStatusViews}, the
@@ -112,6 +116,8 @@ public class StoragePage extends StatefulView<Activity> implements RequireCompon
         mRxDisposer = mSvProvider.get(RxDisposer.class);
         mFileHelper = mSvProvider.get(FileHelper.class);
         mModelStorageManager = mSvProvider.get(ModelStorageManager.class);
+        mSettingsSharedPreferences =
+                mSvProvider.get(SettingsSharedPreferences.class);
         mModelChangeNotifier = mSvProvider.get(ModelChangeNotifier.class);
         mRowStatusViews = new HashMap<>();
     }
@@ -128,6 +134,15 @@ public class StoragePage extends StatefulView<Activity> implements RequireCompon
         containerAppBar.addView(mAppBarSV.buildView(activity, container));
         mSummaryRows = view.findViewById(R.id.container_summary);
         mModelRows = view.findViewById(R.id.container_models);
+        // apply current value before attaching the listener so initialization
+        // does not write back to the shared preferences
+        MaterialCheckBox downloadUnmeteredOnly =
+                view.findViewById(R.id.switch_download_unmetered_only);
+        downloadUnmeteredOnly.setChecked(
+                mSettingsSharedPreferences.isDownloadUnmeteredOnly());
+        downloadUnmeteredOnly.setOnCheckedChangeListener(
+                (buttonView, isChecked) ->
+                        mSettingsSharedPreferences.setDownloadUnmeteredOnly(isChecked));
         attachModelChangeObservers();
         loadState();
         return view;
@@ -693,12 +708,16 @@ public class StoragePage extends StatefulView<Activity> implements RequireCompon
      * RxDisposer (ModelStorageManager.startDownload is a no-op for already
      * pending/running work), then reload — the fresh snapshot reports the
      * work as ENQUEUED, so the row flips to "Downloading…" and its buttons
-     * disappear
+     * disappear. The required network type follows the storage page's
+     * "Download models on Wi-Fi only" setting (default: any connected
+     * network)
      */
     private void startDownload(ModelStorageEntry entry) {
         mRxDisposer.add("startDownload_" + entry.modelId,
                 Single.fromCallable(() -> {
-                    mModelStorageManager.startDownload(entry.modelId);
+                    mModelStorageManager.startDownload(entry.modelId,
+                            ModelDownloadWorker.networkTypeFor(
+                                    mSettingsSharedPreferences.isDownloadUnmeteredOnly()));
                     return true;
                 })
                         .subscribeOn(Schedulers.io())
@@ -789,6 +808,7 @@ public class StoragePage extends StatefulView<Activity> implements RequireCompon
         mRxDisposer = null;
         mFileHelper = null;
         mModelStorageManager = null;
+        mSettingsSharedPreferences = null;
         mModelChangeNotifier = null;
         mRowStatusViews = null;
     }

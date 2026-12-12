@@ -40,4 +40,5 @@
     <string name="msg_storage_download_confirm">Internetist laaditakse alla umbes %1$s. Edenemine kuvatakse selles loendis.</string>
     <string name="msg_storage_download_failed">Mudeli allalaadimine ebaõnnestus</string>
     <string name="storage_download_progress">Laaditakse alla… %1$d%%</string>
+    <string name="settings_storage_download_unmetered_only">Laadi mudelid alla ainult Wi-Fi kaudu</string>
 </resources>

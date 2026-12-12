@@ -7,6 +7,7 @@
     <string name="downloading_model">Mengunduh model…</string>
     <string name="download_progress_">%1$d%% (%2$s / %3$s)</string>
     <string name="download_failed">Unduhan gagal. Periksa koneksi internet Anda dan coba lagi.</string>
+    <string name="msg_download_stopped_by_system">Unduhan dihentikan oleh sistem (%1$s)</string>
     <string name="home">Beranda</string>
     <string name="title_blur_face">Buramkan Wajah</string>
     <string name="title_nst_apply_image">Terapkan Neural Style Transfer</string>

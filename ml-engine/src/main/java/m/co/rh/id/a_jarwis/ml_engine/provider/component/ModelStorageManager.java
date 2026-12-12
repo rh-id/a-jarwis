@@ -3,6 +3,7 @@ package m.co.rh.id.a_jarwis.ml_engine.provider.component;
 import android.content.Context;
 import android.os.SystemClock;
 
+import androidx.work.NetworkType;
 import androidx.work.WorkInfo;
 import androidx.work.WorkManager;
 
@@ -110,6 +111,7 @@ public class ModelStorageManager {
     private final ILogger mLogger;
     private final WorkManager mWorkManager;
     private final ModelUsageStore mModelUsageStore;
+    private final ModelDownloadStopReasonLogger mStopReasonLogger;
     private final ProviderValue<MLEngineInstance> mMLEngine;
 
     public ModelStorageManager(Provider provider) {
@@ -117,6 +119,7 @@ public class ModelStorageManager {
         mLogger = provider.get(ILogger.class);
         mWorkManager = provider.get(WorkManager.class);
         mModelUsageStore = provider.get(ModelUsageStore.class);
+        mStopReasonLogger = provider.get(ModelDownloadStopReasonLogger.class);
         mMLEngine = provider.lazyGet(MLEngineInstance.class);
     }
 
@@ -235,14 +238,16 @@ public class ModelStorageManager {
      * WorkManager write, safe from any thread; listModels sees the work as
      * ENQUEUED immediately
      *
-     * @param modelId opaque model id as obtained from the engine facades
+     * @param modelId     opaque model id as obtained from the engine facades
+     * @param networkType required network type of the download work (see
+     *                    ModelDownloadWorker.networkTypeFor)
      * @throws IllegalArgumentException unknown model id
      */
-    public void startDownload(String modelId) {
+    public void startDownload(String modelId, NetworkType networkType) {
         if (ModelType.fromId(modelId) == null) {
             throw new IllegalArgumentException("Unknown model id: " + modelId);
         }
-        ModelDownloadWorker.enqueue(mWorkManager, modelId);
+        ModelDownloadWorker.enqueue(mWorkManager, modelId, networkType);
     }
 
     /**
@@ -337,12 +342,17 @@ public class ModelStorageManager {
      * ENQUEUED or RUNNING (the same live-query seeding the download dialog
      * uses). The Future is guarded with a short timeout: a wedged WorkManager
      * degrades the answer to "not downloading" instead of hanging the caller.
+     * Every storage snapshot refresh passes through here, so a system stop
+     * of the download recorded on the WorkInfo is surfaced to the log (see
+     * {@link ModelDownloadStopReasonLogger#logStopReason}, deduplicated per
+     * model).
      */
     private boolean isDownloading(String modelId) {
         try {
             List<WorkInfo> workInfos = mWorkManager.getWorkInfosForUniqueWork(
                             ModelDownloadWorker.uniqueWorkName(modelId))
                     .get(WORK_QUERY_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            logStopReasons(modelId, workInfos);
             return hasActiveWork(workInfos);
         } catch (TimeoutException e) {
             mLogger.e(TAG, "Timed out querying the download work of model "
@@ -352,6 +362,21 @@ public class ModelStorageManager {
                     + modelId, e);
         }
         return false;
+    }
+
+    /**
+     * Surface a system stop of the download work in the log: every observed
+     * WorkInfo of the model is checked ({@link ModelDownloadStopReasonLogger#logStopReason}
+     * skips the non-stopped sentinel and deduplicates repeated observations
+     * of the same stop)
+     */
+    private void logStopReasons(String modelId, List<WorkInfo> workInfos) {
+        if (workInfos == null) {
+            return;
+        }
+        for (WorkInfo workInfo : workInfos) {
+            mStopReasonLogger.logStopReason(modelId, workInfo);
+        }
     }
 
     /**

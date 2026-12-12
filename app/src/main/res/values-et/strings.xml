@@ -7,6 +7,7 @@
     <string name="downloading_model">Mudeli allalaadimine…</string>
     <string name="download_progress_">%1$d%% (%2$s / %3$s)</string>
     <string name="download_failed">Allalaadimine ebaõnnestus. Kontrolli internetiühendust ja proovi uuesti.</string>
+    <string name="msg_download_stopped_by_system">Allalaadimine peatati süsteemi poolt (%1$s)</string>
     <string name="home">Avaleht</string>
     <string name="title_blur_face">Näo hägustamine</string>
     <string name="title_nst_apply_image">Rakenda tehisintellekti stiiliefekti</string>

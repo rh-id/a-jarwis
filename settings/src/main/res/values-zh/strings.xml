@@ -40,4 +40,5 @@
     <string name="msg_storage_download_confirm">将通过互联网下载约%1$s。进度将显示在此列表中。</string>
     <string name="msg_storage_download_failed">下载模型失败</string>
     <string name="storage_download_progress">正在下载… %1$d%%</string>
+    <string name="settings_storage_download_unmetered_only">仅在 Wi-Fi 网络下下载模型</string>
 </resources>

@@ -40,4 +40,5 @@
     <string name="msg_storage_download_confirm">Environ %1$s seront téléchargés via Internet. La progression s\'affiche dans cette liste.</string>
     <string name="msg_storage_download_failed">Échec du téléchargement du modèle</string>
     <string name="storage_download_progress">Téléchargement… %1$d%%</string>
+    <string name="settings_storage_download_unmetered_only">Télécharger les modèles uniquement en Wi-Fi</string>
 </resources>
