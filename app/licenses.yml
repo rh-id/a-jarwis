@@ -262,18 +262,6 @@
   license: The Apache Software License, Version 2.0
   licenseUrl: http://www.apache.org/licenses/LICENSE-2.0.txt
   url: https://developer.android.com/jetpack/androidx/releases/resourceinspection#1.0.1
-- artifact: androidx.room:room-common:+
-  name: room-common
-  copyrightHolder: The Android Open Source Project
-  license: The Apache Software License, Version 2.0
-  licenseUrl: http://www.apache.org/licenses/LICENSE-2.0.txt
-  url: https://developer.android.com/jetpack/androidx/releases/room#2.5.1
-- artifact: androidx.room:room-runtime:+
-  name: room-runtime
-  copyrightHolder: The Android Open Source Project
-  license: The Apache Software License, Version 2.0
-  licenseUrl: http://www.apache.org/licenses/LICENSE-2.0.txt
-  url: https://developer.android.com/jetpack/androidx/releases/room#2.5.1
 - artifact: androidx.savedstate:savedstate:+
   name: savedstate
   copyrightHolder: The Android Open Source Project
@@ -298,12 +286,6 @@
   license: The Apache Software License, Version 2.0
   licenseUrl: http://www.apache.org/licenses/LICENSE-2.0.txt
   url: https://developer.android.com/jetpack/androidx/releases/startup#1.1.1
-- artifact: androidx.swiperefreshlayout:swiperefreshlayout:+
-  name: swiperefreshlayout
-  copyrightHolder: The Android Open Source Project
-  license: The Apache Software License, Version 2.0
-  licenseUrl: http://www.apache.org/licenses/LICENSE-2.0.txt
-  url: https://developer.android.com/jetpack/androidx
 - artifact: androidx.tracing:tracing:+
   name: tracing
   copyrightHolder: The Android Open Source Project

@@ -12,10 +12,10 @@
 
 ## Key libraries (all via catalog)
 - In-house (JitPack `com.github.rh-id`): a-provider v0.0.27 (DI), a-navigator v0.0.76 + a-navigator-extension-dialog, a-logger v0.0.4, rx-utils v0.0.3, concurrent-utils v0.0.4 (WeightedThreadPool)
-- RxJava 3.1.12 / RxAndroid 3.0.2; WorkManager 2.10.5 (on-demand init); Material 1.13.0; Room 2.7.2 (runtime `api` + annotationProcessor compiler in `:base`; schemaLocation set — declared but UNUSED, no in-repo entities: dead dependency)
+- RxJava 3.1.12 / RxAndroid 3.0.2; WorkManager 2.10.5 (on-demand init); Material 1.13.0
 - CameraX 1.4.2 (core/camera2/lifecycle/view, `:app` only — the live QR scanner; NO ML Kit)
-- AndroidX appcompat/material/constraintlayout/drawerlayout/swiperefreshlayout/recyclerview/exifinterface; leakcanary-plumber 2.14
-- Test: JUnit 4.13.2, Mockito 4.11, espresso 3.7.0, androidx.test-junit, work-testing (androidTest only); zxing core 3.5.3 is `androidTestImplementation` in `:ml-engine` ONLY (test oracle for the QR-censor effectiveness tests — must never reach the shipped APK)
+- AndroidX appcompat/material/constraintlayout/drawerlayout/recyclerview/exifinterface; leakcanary-plumber 2.14
+- Test: androidx.test-junit + androidx.test.runner 1.7.0 (the runner MUST stay declared explicitly in :base/:ml-engine androidTest — espresso-core used to provide it transitively until #48 removed espresso; without the explicit line the instrumentation crashes with ClassNotFoundException and connectedCheck silently reports 0 tests while exiting 0), work-testing (androidTest only); zxing core 3.5.3 is `androidTestImplementation` in `:ml-engine` ONLY (test oracle for the QR-censor effectiveness tests — must never reach the shipped APK)
 
 ## ML stack
 - OpenCV 5.1.0 official Android AAR from Maven Central (`org.opencv:opencv:5.1.0`, catalog entry `libs.opencv`), consumed by `:ml-engine` directly; no local module (previously vendored 4.8.0 SDK — removed 2026-09)

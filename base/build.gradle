@@ -15,11 +15,6 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         consumerProguardFiles = ['consumer-rules.pro']
-        javaCompileOptions {
-            annotationProcessorOptions {
-                argument("room.schemaLocation", "$projectDir/schemas".toString())
-            }
-        }
     }
 
     buildTypes {
@@ -54,17 +49,12 @@ dependencies {
     api libs.material
     api libs.androidx.constraintlayout
     api libs.androidx.drawerlayout
-    api libs.androidx.swiperefreshlayout
     api libs.androidx.recyclerview
     api libs.androidx.exifinterface
-    api libs.room.runtime
-    annotationProcessor libs.room.compiler
 
     implementation libs.concurrent.utils
     implementation libs.leakcanary.plumber
 
-    testImplementation libs.junit
     androidTestImplementation libs.androidx.test.junit
-    androidTestImplementation libs.espresso.core
-    androidTestImplementation libs.mockito.core
+    androidTestImplementation libs.androidx.test.runner
 }

@@ -1,6 +1,5 @@
 package m.co.rh.id.a_jarwis.base.provider.component.helper;
 
-import android.content.ContentResolver;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -13,10 +12,8 @@ import androidx.exifinterface.media.ExifInterface;
 
 import java.io.BufferedOutputStream;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.OutputStream;
 
 import m.co.rh.id.alogger.ILogger;
@@ -123,64 +120,6 @@ public class ImageHelper {
             throw e;
         }
         return outFile;
-    }
-
-    /**
-     * Create temporary image file from the given uri content,
-     * the image is decoded with the EXIF orientation applied, downsampled
-     * into the given width and height then re-encoded as JPEG quality 90
-     *
-     * @param fileName file name for this file
-     * @param content  content of the file to write to this temp file
-     * @return temporary file
-     * @throws IOException when failed to create file
-     */
-    public File createImageTempFile(String fileName, Uri content) throws IOException {
-        File outFile = mFileHelper.createImageTempFile(fileName);
-        try {
-            copyImage(content, outFile);
-            return outFile;
-        } catch (Exception e) {
-            outFile.delete();
-            throw e;
-        }
-    }
-
-    public void copyImage(Uri content, File outFile) throws IOException {
-        copyImage(content, outFile, 1280, 720);
-    }
-
-    public void copyImage(Uri content, File outFile, int width, int height) throws IOException {
-        ContentResolver contentResolver = mAppContext.getContentResolver();
-        BitmapFactory.Options bmOptions;
-        try (ParcelFileDescriptor pfd = contentResolver.openFileDescriptor(content, "r");
-             InputStream fis = new FileInputStream(pfd.getFileDescriptor())) {
-            bmOptions = getBitmapOptionForCompression(fis, width, height);
-        }
-        try (OutputStream fileOutputStream = new BufferedOutputStream(
-                new FileOutputStream(outFile), 10240)) {
-            Bitmap bitmap = decodeBitmapInternal(content, bmOptions);
-            bitmap.compress(Bitmap.CompressFormat.JPEG, 90, fileOutputStream);
-            fileOutputStream.flush();
-        }
-    }
-
-    private BitmapFactory.Options getBitmapOptionForCompression(InputStream fis, int width, int height) {
-        BitmapFactory.Options bmOptions = new BitmapFactory.Options();
-        bmOptions.inJustDecodeBounds = true;
-        BitmapFactory.decodeStream(fis, null, bmOptions);
-        int inWidth = bmOptions.outWidth;
-        int inHeight = bmOptions.outHeight;
-        int outWidth = width;
-        int outHeight = height;
-        if (inHeight > inWidth) {
-            outHeight = width;
-            outWidth = height;
-        }
-        int scaleFactor = Math.max(1, Math.min(inWidth / outWidth, inHeight / outHeight));
-        bmOptions.inJustDecodeBounds = false;
-        bmOptions.inSampleSize = scaleFactor;
-        return bmOptions;
     }
 
     /**
