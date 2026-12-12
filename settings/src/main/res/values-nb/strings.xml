@@ -12,6 +12,7 @@
     <string name="light_mode">Lys modus</string>
     <string name="dark_mode">Mørk modus</string>
     <string name="settings_use_dynamic_colors">Bruk systemfargene (Material You)</string>
+    <string name="image_quality_setting">Bildekvalitet</string>
     <string name="settings">Innstillinger</string>
     <string name="donation_pitch">Støtt utvikleren med en kopp kaffe</string>
     <string name="donation_other_apps">Andre apper fra utvikleren: %s</string>

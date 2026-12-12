@@ -38,6 +38,7 @@
     <string name="image_number_">Bild %d</string>
     <string name="image_pager_">%1$d/%2$d</string>
     <string name="saved_summary">%1$d von %2$d gespeichert</string>
+    <string name="metadata_removed">Metadaten (EXIF) aus Datenschutzgründen entfernt</string>
     <string name="title_save_result">Speicherergebnis</string>
     <string name="title_discard_changes">Änderungen verwerfen?</string>
     <string name="msg_discard_changes">Ihre Auswahl der weichzuzeichnenden Gesichter wurde nicht gespeichert. Möchten Sie die Änderungen verwerfen?</string>

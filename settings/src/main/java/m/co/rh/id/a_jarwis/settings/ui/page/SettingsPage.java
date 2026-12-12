@@ -11,6 +11,7 @@ import m.co.rh.id.a_jarwis.base.ui.component.AppBarSV;
 import m.co.rh.id.a_jarwis.settings.R;
 import m.co.rh.id.a_jarwis.settings.ui.component.LicensesMenuSV;
 import m.co.rh.id.a_jarwis.settings.ui.component.LogMenuSV;
+import m.co.rh.id.a_jarwis.settings.ui.component.QualityMenuSV;
 import m.co.rh.id.a_jarwis.settings.ui.component.StorageMenuSV;
 import m.co.rh.id.a_jarwis.settings.ui.component.ThemeMenuSV;
 import m.co.rh.id.a_jarwis.settings.ui.component.VersionMenuSV;
@@ -30,6 +31,8 @@ public class SettingsPage extends StatefulView<Activity> {
         mStatefulViews = new ArrayList<>();
         ThemeMenuSV themeMenuSV = new ThemeMenuSV();
         mStatefulViews.add(themeMenuSV);
+        QualityMenuSV qualityMenuSV = new QualityMenuSV();
+        mStatefulViews.add(qualityMenuSV);
         LogMenuSV logMenuSV = new LogMenuSV();
         mStatefulViews.add(logMenuSV);
         StorageMenuSV storageMenuSV = new StorageMenuSV();

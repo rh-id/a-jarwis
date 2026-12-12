@@ -38,6 +38,7 @@
     <string name="image_number_">Gambar %d</string>
     <string name="image_pager_">%1$d/%2$d</string>
     <string name="saved_summary">Tersimpan %1$d dari %2$d</string>
+    <string name="metadata_removed">Metadata (EXIF) dihapus demi privasi</string>
     <string name="title_save_result">Hasil Penyimpanan</string>
     <string name="title_discard_changes">Buang perubahan?</string>
     <string name="msg_discard_changes">Pilihan buraman wajah Anda belum disimpan. Buang perubahannya?</string>

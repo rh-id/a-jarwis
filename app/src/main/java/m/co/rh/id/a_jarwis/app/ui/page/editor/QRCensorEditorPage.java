@@ -48,6 +48,7 @@ import m.co.rh.id.a_jarwis.base.util.UiUtils;
 import m.co.rh.id.a_jarwis.ml_engine.model.BlurConfig;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.FaceEngine;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.QREngine;
+import m.co.rh.id.a_jarwis.settings.provider.component.SettingsSharedPreferences;
 import m.co.rh.id.alogger.ILogger;
 import m.co.rh.id.anavigator.NavRoute;
 import m.co.rh.id.anavigator.StatefulView;
@@ -245,6 +246,7 @@ public class QRCensorEditorPage extends StatefulView<Activity> implements Requir
     private transient FileHelper mFileHelper;
     private transient ImageHelper mImageHelper;
     private transient MediaHelper mMediaHelper;
+    private transient SettingsSharedPreferences mSettingsSharedPreferences;
 
     // view
     private transient AppCompatImageView mImageView;
@@ -300,6 +302,7 @@ public class QRCensorEditorPage extends StatefulView<Activity> implements Requir
         mFileHelper = mSvProvider.get(FileHelper.class);
         mImageHelper = mSvProvider.get(ImageHelper.class);
         mMediaHelper = mSvProvider.get(MediaHelper.class);
+        mSettingsSharedPreferences = mSvProvider.get(SettingsSharedPreferences.class);
         // session-level source copy list (not persisted), re-initialized here
         // because Java deserialization does not run the constructor
         mSessionSourceFiles = new ArrayList<>();
@@ -1266,7 +1269,9 @@ public class QRCensorEditorPage extends StatefulView<Activity> implements Requir
                 blurredBitmap = mFaceEngine.blurFacesAt(fullBitmap, fullRects,
                         getBlurConfig(editorState, index));
                 String title = buildSavedImageTitle(index);
-                String stringUrl = mMediaHelper.insertImage(blurredBitmap, title, title);
+                String stringUrl = mMediaHelper.insertImage(blurredBitmap, title, title,
+                        Bitmap.CompressFormat.JPEG,
+                        mSettingsSharedPreferences.getSaveQuality());
                 if (stringUrl == null) {
                     saveResult.mStatus = SaveResult.STATUS_FAILED;
                 } else {
@@ -1298,6 +1303,9 @@ public class QRCensorEditorPage extends StatefulView<Activity> implements Requir
             }
         }
         message.append(activity.getString(R.string.saved_summary, savedCount, total));
+        if (savedCount > 0) {
+            message.append("\n").append(activity.getString(R.string.metadata_removed));
+        }
         for (SaveResult saveResult : mSaveResults) {
             String imageLabel = activity.getString(R.string.image_number_, saveResult.mIndex + 1);
             if (saveResult.mStatus == SaveResult.STATUS_FAILED) {
@@ -1386,7 +1394,9 @@ public class QRCensorEditorPage extends StatefulView<Activity> implements Requir
                     bitmapToSave = blurredBitmap;
                 }
                 File outFile = mImageHelper.createImageTempFile(
-                        SHARE_FILE_PREFIX + System.currentTimeMillis() + ".jpg", bitmapToSave);
+                        SHARE_FILE_PREFIX + System.currentTimeMillis() + ".jpg", bitmapToSave,
+                        Bitmap.CompressFormat.JPEG,
+                        mSettingsSharedPreferences.getSaveQuality());
                 return outFile;
             } finally {
                 fullBitmap.recycle();

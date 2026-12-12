@@ -46,6 +46,7 @@ import m.co.rh.id.a_jarwis.ml_engine.model.EditorStroke;
 import m.co.rh.id.a_jarwis.ml_engine.model.StrokeBatch;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.MagicEraserEngine;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.MagicEraserMask;
+import m.co.rh.id.a_jarwis.settings.provider.component.SettingsSharedPreferences;
 import m.co.rh.id.alogger.ILogger;
 import m.co.rh.id.anavigator.NavRoute;
 import m.co.rh.id.anavigator.StatefulView;
@@ -221,6 +222,7 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
     private transient FileHelper mFileHelper;
     private transient ImageHelper mImageHelper;
     private transient MediaHelper mMediaHelper;
+    private transient SettingsSharedPreferences mSettingsSharedPreferences;
 
     // view
     private transient AppCompatImageView mImageView;
@@ -302,6 +304,7 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
         mFileHelper = mSvProvider.get(FileHelper.class);
         mImageHelper = mSvProvider.get(ImageHelper.class);
         mMediaHelper = mSvProvider.get(MediaHelper.class);
+        mSettingsSharedPreferences = mSvProvider.get(SettingsSharedPreferences.class);
         // session-level source copy list (not persisted), re-initialized here
         // because Java deserialization does not run the constructor
         mSessionSourceFiles = Collections.synchronizedList(new ArrayList<>());
@@ -1445,7 +1448,8 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
                         batches, () -> mIsDisposed);
                 String title = "magic_eraser_" + System.currentTimeMillis() + ".jpg";
                 return mMediaHelper.insertImage(resultBitmap, title, title,
-                        Bitmap.CompressFormat.JPEG) != null;
+                        Bitmap.CompressFormat.JPEG,
+                        mSettingsSharedPreferences.getSaveQuality()) != null;
             } finally {
                 if (resultBitmap != null) {
                     resultBitmap.recycle();
@@ -1458,9 +1462,12 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
     }
 
     private void showSaveSummary(Activity activity) {
+        StringBuilder message = new StringBuilder();
+        message.append(activity.getString(R.string.saved_summary, 1, 1));
+        message.append("\n").append(activity.getString(R.string.metadata_removed));
         new AlertDialog.Builder(activity)
                 .setTitle(R.string.title_save_result)
-                .setMessage(activity.getString(R.string.saved_summary, 1, 1))
+                .setMessage(message.toString())
                 .setPositiveButton(android.R.string.ok, (dialog, which) -> mNavigator.pop())
                 .setCancelable(false)
                 .show();
@@ -1512,7 +1519,8 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
                         batches, () -> mIsDisposed);
                 return mImageHelper.createImageTempFile(
                         SHARE_FILE_PREFIX + System.currentTimeMillis() + ".jpg",
-                        resultBitmap, Bitmap.CompressFormat.JPEG);
+                        resultBitmap, Bitmap.CompressFormat.JPEG,
+                        mSettingsSharedPreferences.getSaveQuality());
             } finally {
                 if (resultBitmap != null) {
                     resultBitmap.recycle();

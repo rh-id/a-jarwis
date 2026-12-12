@@ -38,6 +38,7 @@
     <string name="image_number_">Bilete %d</string>
     <string name="image_pager_">%1$d/%2$d</string>
     <string name="saved_summary">Lagra %1$d av %2$d</string>
+    <string name="metadata_removed">Metadata (EXIF) fjerna av personvernhønsene</string>
     <string name="title_save_result">Lagringsresultat</string>
     <string name="title_discard_changes">Forkaste endringane?</string>
     <string name="msg_discard_changes">Valet ditt av ansiktsuklaring er ikkje lagra. Forkast endringane?</string>

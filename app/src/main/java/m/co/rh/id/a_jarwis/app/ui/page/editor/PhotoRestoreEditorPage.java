@@ -51,6 +51,7 @@ import m.co.rh.id.a_jarwis.base.rx.RxDisposer;
 import m.co.rh.id.a_jarwis.base.util.UiUtils;
 import m.co.rh.id.a_jarwis.ml_engine.model.ProgressListener;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.PhotoRestoreEngine;
+import m.co.rh.id.a_jarwis.settings.provider.component.SettingsSharedPreferences;
 import m.co.rh.id.alogger.ILogger;
 import m.co.rh.id.anavigator.NavRoute;
 import m.co.rh.id.anavigator.StatefulView;
@@ -305,6 +306,7 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
     private transient FileHelper mFileHelper;
     private transient ImageHelper mImageHelper;
     private transient MediaHelper mMediaHelper;
+    private transient SettingsSharedPreferences mSettingsSharedPreferences;
     /**
      * Main-thread handler for the tiled deblur progress hand-off
      */
@@ -359,6 +361,7 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
         mFileHelper = mSvProvider.get(FileHelper.class);
         mImageHelper = mSvProvider.get(ImageHelper.class);
         mMediaHelper = mSvProvider.get(MediaHelper.class);
+        mSettingsSharedPreferences = mSvProvider.get(SettingsSharedPreferences.class);
         mMainHandler = new Handler(Looper.getMainLooper());
         // session-level temp file list (not persisted), re-initialized here
         // because Java deserialization does not run the constructor
@@ -1578,7 +1581,8 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
             }
             String title = "photo_restore_" + System.currentTimeMillis() + ".jpg";
             return mMediaHelper.insertImage(working, title, title,
-                    Bitmap.CompressFormat.JPEG) != null;
+                    Bitmap.CompressFormat.JPEG,
+                    mSettingsSharedPreferences.getSaveQuality()) != null;
         } catch (Exception | OutOfMemoryError e) {
             if (e instanceof PipelineFailureException) {
                 throw (PipelineFailureException) e;
@@ -1665,9 +1669,12 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
     }
 
     private void showSaveSummary(Activity activity) {
+        StringBuilder message = new StringBuilder();
+        message.append(activity.getString(R.string.saved_summary, 1, 1));
+        message.append("\n").append(activity.getString(R.string.metadata_removed));
         new AlertDialog.Builder(activity)
                 .setTitle(R.string.title_save_result)
-                .setMessage(activity.getString(R.string.saved_summary, 1, 1))
+                .setMessage(message.toString())
                 .setPositiveButton(android.R.string.ok,
                         (dialog, which) -> mNavigator.pop())
                 .setCancelable(false)
@@ -1770,7 +1777,8 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
             }
             return mImageHelper.createImageTempFile(
                     SHARE_FILE_PREFIX + System.currentTimeMillis() + ".jpg",
-                    working, Bitmap.CompressFormat.JPEG);
+                    working, Bitmap.CompressFormat.JPEG,
+                    mSettingsSharedPreferences.getSaveQuality());
         } catch (Exception | OutOfMemoryError e) {
             if (e instanceof PipelineFailureException) {
                 throw (PipelineFailureException) e;

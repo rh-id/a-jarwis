@@ -38,6 +38,7 @@
     <string name="image_number_">第 %d 张图片</string>
     <string name="image_pager_">%1$d/%2$d</string>
     <string name="saved_summary">已保存 %1$d 张（共 %2$d 张）</string>
+    <string name="metadata_removed">出于隐私考虑，已移除元数据（EXIF）</string>
     <string name="title_save_result">保存结果</string>
     <string name="title_discard_changes">放弃更改吗？</string>
     <string name="msg_discard_changes">您的人脸模糊选择尚未保存。要放弃这些更改吗？</string>

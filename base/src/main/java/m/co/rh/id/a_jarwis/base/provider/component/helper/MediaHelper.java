@@ -35,9 +35,9 @@ public class MediaHelper {
 
     /**
      * Insert the given bitmap into the media store gallery compressed with the
-     * given compress format. A PNG format keeps the bitmap alpha channel so a
-     * transparent result (e.g. remove background mode) is stored as is,
-     * while JPEG exports flatten it opaque.
+     * given compress format at quality 100. A PNG format keeps the bitmap alpha
+     * channel so a transparent result (e.g. remove background mode) is stored
+     * as is, while JPEG exports flatten it opaque.
      *
      * @param source      bitmap to be stored, null deletes the inserted entry
      * @param title       title of the image entry, normalized by
@@ -49,11 +49,49 @@ public class MediaHelper {
      *                    e.g. {@link Bitmap.CompressFormat#JPEG} or
      *                    {@link Bitmap.CompressFormat#PNG}
      * @return url string to the inserted image or null when failed
+     * @see #insertImage(Bitmap, String, String, Bitmap.CompressFormat, int)
      */
     public String insertImage(Bitmap source,
                               String title,
                               String description,
                               Bitmap.CompressFormat format) {
+        return insertImage(source, title, description, format, 100);
+    }
+
+    /**
+     * Insert the given bitmap into the media store gallery compressed with the
+     * given compress format at the given compress quality. A PNG format keeps
+     * the bitmap alpha channel so a transparent result (e.g. remove background
+     * mode) is stored as is, while JPEG exports flatten it opaque, the quality
+     * is ignored by the PNG encoder.
+     * <p>
+     * On Android 10 (API 29) and above the entry is inserted into the
+     * "Pictures/Jarwis" album with {@link MediaStore.MediaColumns#IS_PENDING}
+     * set and the pending flag is cleared after the bitmap has been written,
+     * so gallery apps never see a half-written image. On API 28 and below the
+     * legacy gallery insert runs unchanged.
+     *
+     * @param source      bitmap to be stored, null deletes the inserted entry
+     * @param title       title of the image entry, normalized by
+     *                    {@link #ensureImageExtension(String, Bitmap.CompressFormat)}
+     *                    so the entry always carries a file extension
+     *                    matching the given compress format
+     * @param description description of the image entry
+     * @param format      compress format of the stored image,
+     *                    e.g. {@link Bitmap.CompressFormat#JPEG} or
+     *                    {@link Bitmap.CompressFormat#PNG}
+     * @param quality     compress quality 0..100, clamped defensively,
+     *                    ignored by the PNG encoder
+     * @return url string to the inserted image or null when failed
+     */
+    public String insertImage(Bitmap source,
+                              String title,
+                              String description,
+                              Bitmap.CompressFormat format,
+                              int quality) {
+        // clamp defensively into the 0..100 range Bitmap.compress documents
+        // (JPEG accepts 0, PNG ignores the quality entirely)
+        int clampedQuality = Math.max(0, Math.min(100, quality));
         // gallery entries must carry a file extension, normalize the title
         // once so TITLE and DISPLAY_NAME both receive it (the DESCRIPTION
         // parameter stays as passed in)
@@ -69,6 +107,12 @@ public class MediaHelper {
         // Add the date meta data to ensure the image is added at the front of the gallery
         values.put(MediaStore.Images.Media.DATE_ADDED, currentMillis / 1000);
         values.put(MediaStore.Images.Media.DATE_TAKEN, currentMillis);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            // API 29+: save into the app album and keep the entry pending
+            // until the bitmap has been fully written
+            values.put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/Jarwis");
+            values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+        }
 
         Uri url = null;
         String stringUrl = null;    /* value to be returned */
@@ -79,9 +123,19 @@ public class MediaHelper {
             if (source != null) {
                 OutputStream imageOut = cr.openOutputStream(url);
                 try {
-                    source.compress(format, 100, imageOut);
+                    source.compress(format, clampedQuality, imageOut);
                 } finally {
                     imageOut.close();
+                }
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    // finalize the pending entry after the write succeeded, a
+                    // fresh ContentValues is used so the insert values are
+                    // never reused or mutated; a failure here falls into the
+                    // catch below which deletes the owned pending row
+                    ContentValues finalizeValues = new ContentValues();
+                    finalizeValues.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                    cr.update(url, finalizeValues, null, null);
                 }
 
                 insertThumbnail(cr, url);

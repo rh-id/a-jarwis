@@ -12,6 +12,7 @@
     <string name="light_mode">Light Mode</string>
     <string name="dark_mode">Dark Mode</string>
     <string name="settings_use_dynamic_colors">Use system colors (Material You)</string>
+    <string name="image_quality_setting">Image quality</string>
     <string name="settings">Settings</string>
     <string name="trakteer" translatable="false">Trakteer</string>
     <string name="donation_pitch">Support developer, treat a cup of coffee</string>

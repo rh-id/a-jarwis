@@ -38,6 +38,7 @@
     <string name="image_number_">Mynd %d</string>
     <string name="image_pager_">%1$d/%2$d</string>
     <string name="saved_summary">Vistaði %1$d af %2$d</string>
+    <string name="metadata_removed">Lýsigögn (EXIF) fjarlægð vegna persónuverndar</string>
     <string name="title_save_result">Vista niðurstöðu</string>
     <string name="title_discard_changes">Fleygja breytingum?</string>
     <string name="msg_discard_changes">Valið þitt á andlitsmóðun hefur ekki verið vistað. Viltu fleygja breytingunum?</string>

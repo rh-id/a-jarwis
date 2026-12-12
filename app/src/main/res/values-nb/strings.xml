@@ -38,6 +38,7 @@
     <string name="image_number_">Bilde %d</string>
     <string name="image_pager_">%1$d/%2$d</string>
     <string name="saved_summary">Lagret %1$d av %2$d</string>
+    <string name="metadata_removed">Metadata (EXIF) fjernet av personvernhensyn</string>
     <string name="title_save_result">Lagre resultat</string>
     <string name="title_discard_changes">Forkast endringene?</string>
     <string name="msg_discard_changes">Valgene dine for ansiktssløring er ikke lagret. Vil du forkaste endringene?</string>

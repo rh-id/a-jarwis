@@ -14,6 +14,8 @@ public class SettingsSharedPreferences {
     private static final String SHARED_PREFERENCES_NAME = "SettingsSharedPreferences";
     /** Default: Material You dynamic colors are enabled (when supported by the device). */
     public static final boolean DEFAULT_DYNAMIC_COLORS_ENABLED = true;
+    /** Default: JPEG compress quality used when saving an edited image to the gallery. */
+    public static final int DEFAULT_SAVE_QUALITY = 95;
     private ExecutorService mExecutorService;
     private SharedPreferences mSharedPreferences;
 
@@ -21,6 +23,8 @@ public class SettingsSharedPreferences {
     private String mSelectedThemeKey;
     private BehaviorSubject<Boolean> mDynamicColorsEnabled;
     private String mDynamicColorsEnabledKey;
+    private BehaviorSubject<Integer> mSaveQuality;
+    private String mSaveQualityKey;
 
     public SettingsSharedPreferences(Provider provider) {
         mExecutorService = provider.get(ExecutorService.class);
@@ -28,6 +32,7 @@ public class SettingsSharedPreferences {
                 SHARED_PREFERENCES_NAME, Context.MODE_PRIVATE);
         mSelectedTheme = BehaviorSubject.createDefault(-1);
         mDynamicColorsEnabled = BehaviorSubject.createDefault(DEFAULT_DYNAMIC_COLORS_ENABLED);
+        mSaveQuality = BehaviorSubject.createDefault(DEFAULT_SAVE_QUALITY);
         initValue();
     }
 
@@ -46,6 +51,13 @@ public class SettingsSharedPreferences {
                 mDynamicColorsEnabledKey,
                 mDynamicColorsEnabled.getValue());
         setDynamicColorsEnabled(dynamicColorsEnabled);
+
+        mSaveQualityKey = SHARED_PREFERENCES_NAME
+                + ".saveQuality";
+        int saveQuality = mSharedPreferences.getInt(
+                mSaveQualityKey,
+                mSaveQuality.getValue());
+        setSaveQuality(saveQuality);
     }
 
     private void selectedTheme(int setting) {
@@ -81,5 +93,25 @@ public class SettingsSharedPreferences {
 
     public Flowable<Boolean> getDynamicColorsEnabledFlow() {
         return Flowable.fromObservable(mDynamicColorsEnabled, BackpressureStrategy.BUFFER);
+    }
+
+    private void saveQuality(int quality) {
+        mSaveQuality.onNext(quality);
+        mExecutorService.execute(() ->
+                mSharedPreferences.edit().putInt(mSaveQualityKey, quality)
+                        .commit());
+    }
+
+    public void setSaveQuality(int quality) {
+        saveQuality(quality);
+    }
+
+    public int getSaveQuality() {
+        Integer current = mSaveQuality.getValue();
+        return current != null ? current : DEFAULT_SAVE_QUALITY;
+    }
+
+    public Flowable<Integer> getSaveQualityFlow() {
+        return Flowable.fromObservable(mSaveQuality, BackpressureStrategy.BUFFER);
     }
 }

@@ -38,6 +38,7 @@
     <string name="image_number_">Image %d</string>
     <string name="image_pager_">%1$d/%2$d</string>
     <string name="saved_summary">%1$d sur %2$d enregistrés</string>
+    <string name="metadata_removed">Métadonnées (EXIF) supprimées pour raisons de confidentialité</string>
     <string name="title_save_result">Résultat de l\'enregistrement</string>
     <string name="title_discard_changes">Abandonner les modifications ?</string>
     <string name="msg_discard_changes">Votre sélection de visages à flouter n\'a pas été enregistrée. Abandonner les modifications ?</string>

@@ -53,6 +53,7 @@ import m.co.rh.id.a_jarwis.base.provider.component.helper.MediaHelper;
 import m.co.rh.id.a_jarwis.base.rx.RxDisposer;
 import m.co.rh.id.a_jarwis.base.util.UiUtils;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.STEngine;
+import m.co.rh.id.a_jarwis.settings.provider.component.SettingsSharedPreferences;
 import m.co.rh.id.alogger.ILogger;
 import m.co.rh.id.anavigator.NavRoute;
 import m.co.rh.id.anavigator.StatefulView;
@@ -219,6 +220,7 @@ public class StyleEditorPage extends StatefulView<Activity> implements RequireCo
     private transient FileHelper mFileHelper;
     private transient ImageHelper mImageHelper;
     private transient MediaHelper mMediaHelper;
+    private transient SettingsSharedPreferences mSettingsSharedPreferences;
 
     // view
     private transient AppCompatImageView mImageView;
@@ -272,6 +274,7 @@ public class StyleEditorPage extends StatefulView<Activity> implements RequireCo
         mFileHelper = mSvProvider.get(FileHelper.class);
         mImageHelper = mSvProvider.get(ImageHelper.class);
         mMediaHelper = mSvProvider.get(MediaHelper.class);
+        mSettingsSharedPreferences = mSvProvider.get(SettingsSharedPreferences.class);
         // session-level source copy list (not persisted), re-initialized here
         // because Java deserialization does not run the constructor
         mSessionSourceFiles = new ArrayList<>();
@@ -1051,7 +1054,9 @@ public class StyleEditorPage extends StatefulView<Activity> implements RequireCo
             try {
                 styledBitmap = mSTEngine.apply(fullBitmap, theme);
                 String title = buildSavedImageTitle(index, theme);
-                String stringUrl = mMediaHelper.insertImage(styledBitmap, title, title);
+                String stringUrl = mMediaHelper.insertImage(styledBitmap, title, title,
+                        Bitmap.CompressFormat.JPEG,
+                        mSettingsSharedPreferences.getSaveQuality());
                 if (stringUrl == null) {
                     saveResult.mStatus = SaveResult.STATUS_FAILED;
                 } else {
@@ -1104,6 +1109,9 @@ public class StyleEditorPage extends StatefulView<Activity> implements RequireCo
             }
         }
         message.append(activity.getString(R.string.saved_summary, savedCount, total));
+        if (savedCount > 0) {
+            message.append("\n").append(activity.getString(R.string.metadata_removed));
+        }
         for (SaveResult saveResult : mSaveResults) {
             String imageLabel = activity.getString(R.string.image_number_, saveResult.mIndex + 1);
             if (saveResult.mStatus == SaveResult.STATUS_FAILED) {
@@ -1182,7 +1190,9 @@ public class StyleEditorPage extends StatefulView<Activity> implements RequireCo
                     bitmapToSave = styledBitmap;
                 }
                 File outFile = mImageHelper.createImageTempFile(
-                        SHARE_FILE_PREFIX + System.currentTimeMillis() + ".jpg", bitmapToSave);
+                        SHARE_FILE_PREFIX + System.currentTimeMillis() + ".jpg", bitmapToSave,
+                        Bitmap.CompressFormat.JPEG,
+                        mSettingsSharedPreferences.getSaveQuality());
                 return outFile;
             } finally {
                 fullBitmap.recycle();

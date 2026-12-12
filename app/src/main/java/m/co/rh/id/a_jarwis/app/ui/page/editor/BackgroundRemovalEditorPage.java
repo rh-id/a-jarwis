@@ -36,6 +36,7 @@ import m.co.rh.id.a_jarwis.base.provider.component.helper.MediaHelper;
 import m.co.rh.id.a_jarwis.base.rx.RxDisposer;
 import m.co.rh.id.a_jarwis.base.util.UiUtils;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.SubjectSegEngine;
+import m.co.rh.id.a_jarwis.settings.provider.component.SettingsSharedPreferences;
 import m.co.rh.id.alogger.ILogger;
 import m.co.rh.id.anavigator.NavRoute;
 import m.co.rh.id.anavigator.StatefulView;
@@ -189,6 +190,7 @@ public class BackgroundRemovalEditorPage extends StatefulView<Activity> implemen
     private transient FileHelper mFileHelper;
     private transient ImageHelper mImageHelper;
     private transient MediaHelper mMediaHelper;
+    private transient SettingsSharedPreferences mSettingsSharedPreferences;
 
     // view
     private transient AppCompatImageView mImageView;
@@ -234,6 +236,7 @@ public class BackgroundRemovalEditorPage extends StatefulView<Activity> implemen
         mFileHelper = mSvProvider.get(FileHelper.class);
         mImageHelper = mSvProvider.get(ImageHelper.class);
         mMediaHelper = mSvProvider.get(MediaHelper.class);
+        mSettingsSharedPreferences = mSvProvider.get(SettingsSharedPreferences.class);
         // session-level source copy list (not persisted), re-initialized here
         // because Java deserialization does not run the constructor
         mSessionSourceFiles = new ArrayList<>();
@@ -710,7 +713,8 @@ public class BackgroundRemovalEditorPage extends StatefulView<Activity> implemen
                 }
                 String title = buildSavedImageTitle();
                 String stringUrl = mMediaHelper.insertImage(resultBitmap, title,
-                        title, Bitmap.CompressFormat.PNG);
+                        title, Bitmap.CompressFormat.PNG,
+                        mSettingsSharedPreferences.getSaveQuality());
                 if (stringUrl == null) {
                     saveResult.mStatus = SaveResult.STATUS_FAILED;
                 } else {
@@ -742,6 +746,7 @@ public class BackgroundRemovalEditorPage extends StatefulView<Activity> implemen
         SaveResult saveResult = mSaveResult;
         if (saveResult.mStatus == SaveResult.STATUS_SAVED) {
             message.append(activity.getString(R.string.saved_summary, 1, 1));
+            message.append("\n").append(activity.getString(R.string.metadata_removed));
         } else if (saveResult.mStatus == SaveResult.STATUS_NO_SUBJECT) {
             message.append(activity.getString(R.string.no_subject_detected));
         } else {
@@ -825,7 +830,8 @@ public class BackgroundRemovalEditorPage extends StatefulView<Activity> implemen
                 }
                 return new ShareResult(mImageHelper.createImageTempFile(
                         SHARE_FILE_PREFIX + System.currentTimeMillis() + ".png",
-                        resultBitmap, Bitmap.CompressFormat.PNG));
+                        resultBitmap, Bitmap.CompressFormat.PNG,
+                        mSettingsSharedPreferences.getSaveQuality()));
             } finally {
                 fullBitmap.recycle();
                 if (resultBitmap != null) {

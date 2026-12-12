@@ -38,6 +38,7 @@
     <string name="image_number_">Maletg %d</string>
     <string name="image_pager_">%1$d/%2$d</string>
     <string name="saved_summary">Memorisà %1$d da %2$d</string>
+    <string name="metadata_removed">Metadata (EXIF) allontanadas per motivs da protecziun da datas</string>
     <string name="title_save_result">Resultat dal memorisar</string>
     <string name="title_discard_changes">Sbutter las midadas?</string>
     <string name="msg_discard_changes">Vossa selecziun da ftgnas per sfumatur n\'è betg vegnida memorisada. Vulais sbutter las midadas?</string>

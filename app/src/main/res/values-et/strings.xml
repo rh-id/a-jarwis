@@ -38,6 +38,7 @@
     <string name="image_number_">Pilt %d</string>
     <string name="image_pager_">%1$d/%2$d</string>
     <string name="saved_summary">Salvestatud %1$d/%2$d</string>
+    <string name="metadata_removed">Metaandmed (EXIF) on privaatsuse huvides eemaldatud</string>
     <string name="title_save_result">Salvestamise tulemus</string>
     <string name="title_discard_changes">Kas loobuda muudatustest?</string>
     <string name="msg_discard_changes">Nägude hägustamise valikuid pole salvestatud. Kas loobuda muudatustest?</string>
