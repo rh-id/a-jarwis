@@ -5,6 +5,7 @@ import android.os.Debug;
 import android.os.SystemClock;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.StringRes;
 
 import org.opencv.android.OpenCVLoader;
 import org.opencv.core.Size;
@@ -14,6 +15,7 @@ import org.opencv.objdetect.FaceRecognizerSF;
 import java.io.File;
 import java.util.concurrent.ConcurrentHashMap;
 
+import m.co.rh.id.a_jarwis.ml_engine.R;
 import m.co.rh.id.alogger.ILogger;
 import m.co.rh.id.aprovider.Provider;
 import m.co.rh.id.aprovider.ProviderDisposable;
@@ -659,16 +661,19 @@ public class MLEngineInstance implements ProviderDisposable {
     }
 
     /**
-     * Display name of the model behind the given opaque model id, used by
-     * the download UI (the ModelDownloadDialog prompt). Returns the raw id
-     * when it is unknown, so the UI always shows something.
+     * Localized display name of the model behind the given opaque model id,
+     * used by the download UI (the ModelDownloadDialog prompt). Returns the
+     * raw id when it is unknown, so the UI always shows something.
      *
+     * @param context any context, only its getString is used
      * @param modelId opaque model id as obtained from the engine facades
-     * @return human readable model name, or the raw id when unknown
+     * @return localized human readable model name, or the raw id when
+     * unknown
      */
-    public String displayNameFor(String modelId) {
+    public String displayNameFor(Context context, String modelId) {
         ModelType modelType = ModelType.fromId(modelId);
-        return modelType == null ? modelId : modelType.getDisplayName();
+        return modelType == null ? modelId
+                : context.getString(modelType.getDisplayNameRes());
     }
 
     /**
@@ -959,6 +964,7 @@ public class MLEngineInstance implements ProviderDisposable {
          * which overrides the OpenCV Zoo repo-root Apache-2.0
          */
         FACE_DETECT("face-detect",
+                R.string.model_name_face_detect,
                 "Face Detection (YuNet)",
                 "~0.2 MB",
                 "https://huggingface.co/opencv/face_detection_yunet/resolve/main/face_detection_yunet_2023mar.onnx"),
@@ -967,6 +973,7 @@ public class MLEngineInstance implements ProviderDisposable {
          * from https://huggingface.co/opencv/face_recognition_sface
          */
         FACE_RECOGNIZER("face-recognizer",
+                R.string.model_name_face_recognizer,
                 "Face Recognition (SFace)",
                 "~9.4 MB",
                 "https://huggingface.co/opencv/face_recognition_sface/resolve/main/face_recognition_sface_2021dec_int8.onnx"),
@@ -978,6 +985,7 @@ public class MLEngineInstance implements ProviderDisposable {
          * legacy on-device file name (before on-demand download): nst_mosaic_9.onnx
          */
         NST_MOSAIC("nst-mosaic",
+                R.string.model_name_nst_mosaic,
                 "Neural Style: Mosaic",
                 "~6.4 MB",
                 "https://huggingface.co/onnxmodelzoo/mosaic-9/resolve/main/mosaic-9.onnx"),
@@ -989,6 +997,7 @@ public class MLEngineInstance implements ProviderDisposable {
          * legacy on-device file name (before on-demand download): nst_candy_9.onnx
          */
         NST_CANDY("nst-candy",
+                R.string.model_name_nst_candy,
                 "Neural Style: Candy",
                 "~6.4 MB",
                 "https://huggingface.co/onnxmodelzoo/candy-9/resolve/main/candy-9.onnx"),
@@ -1000,6 +1009,7 @@ public class MLEngineInstance implements ProviderDisposable {
          * legacy on-device file name (before on-demand download): nst_rain_princess_9.onnx
          */
         NST_RAIN_PRINCESS("nst-rain-princess",
+                R.string.model_name_nst_rain_princess,
                 "Neural Style: Rain Princess",
                 "~6.4 MB",
                 "https://huggingface.co/onnxmodelzoo/rain-princess-9/resolve/main/rain-princess-9.onnx"),
@@ -1011,6 +1021,7 @@ public class MLEngineInstance implements ProviderDisposable {
          * legacy on-device file name (before on-demand download): nst_udnie_9.onnx
          */
         NST_UDNIE("nst-udnie",
+                R.string.model_name_nst_udnie,
                 "Neural Style: Udnie",
                 "~6.4 MB",
                 "https://huggingface.co/onnxmodelzoo/udnie-9/resolve/main/udnie-9.onnx"),
@@ -1022,6 +1033,7 @@ public class MLEngineInstance implements ProviderDisposable {
          * legacy on-device file name (before on-demand download): nst_pointilism_9.onnx
          */
         NST_POINTILISM("nst-pointilism",
+                R.string.model_name_nst_pointilism,
                 "Neural Style: Pointilism",
                 "~6.4 MB",
                 "https://huggingface.co/onnxmodelzoo/pointilism-9/resolve/main/pointilism-9.onnx"),
@@ -1033,6 +1045,7 @@ public class MLEngineInstance implements ProviderDisposable {
          * checkpoint degrade heavily (mIoU tests are in the repo's document table)
          */
         PERSON_SEG("person-segmentation",
+                R.string.model_name_person_seg,
                 "Portrait Segmentation (PP-HumanSeg)",
                 "~1.7 MB",
                 "https://huggingface.co/opencv/human_segmentation_pphumanseg/resolve/main/human_segmentation_pphumanseg_2023mar_int8bq.onnx"),
@@ -1050,14 +1063,15 @@ public class MLEngineInstance implements ProviderDisposable {
          * is recorded for re-evaluation on real ARM hardware:
          * https://huggingface.co/opencv/image_segmentation_efficientsam/resolve/main/image_segmentation_efficientsam_ti_2025april_int8.onnx
          */
-        EFFICIENT_SAM("efficient-sam", "Object Mask (EfficientSAM)", "~46 MB",
+        EFFICIENT_SAM("efficient-sam", R.string.model_name_efficient_sam,
+                "Object Mask (EfficientSAM)", "~46 MB",
                 "https://huggingface.co/opencv/image_segmentation_efficientsam/resolve/main/image_segmentation_efficientsam_ti_2025april.onnx"),
         /**
          * LaMa image inpainting model (OpenCV Zoo, Apache-2.0),
          * from https://huggingface.co/opencv/inpainting_lama,
          * the reference requires OpenCV >= 5.0
          */
-        LAMA("lama", "LaMa Inpainting", "~93 MB",
+        LAMA("lama", R.string.model_name_lama, "LaMa Inpainting", "~93 MB",
                 "https://huggingface.co/opencv/inpainting_lama/resolve/main/inpainting_lama_2025jan.onnx"),
         /**
          * AI-generated-image detector, the CommunityForensics DeepfakeDet-ViT
@@ -1086,6 +1100,7 @@ public class MLEngineInstance implements ProviderDisposable {
          * real+compressed group, 605 ms mean latency per image.
          */
         AI_IMAGE_DETECT("ai-image-detect",
+                R.string.model_name_ai_image_detect,
                 "AI Image Detector (CommunityForensics)",
                 "~87 MB",
                 "https://huggingface.co/buildborderless/CommunityForensics-DeepfakeDet-ViT/resolve/main/onnx/model.onnx"),
@@ -1101,6 +1116,7 @@ public class MLEngineInstance implements ProviderDisposable {
          * is mandatory (PSNR 25.6 dB at the 512 px cap, reference impl).
          */
         NAFNET_DEBLUR("nafnet-deblur",
+                R.string.model_name_nafnet_deblur,
                 "Photo Restore (NAFNet)",
                 "~87.5 MB",
                 "https://huggingface.co/opencv/deblurring_nafnet/resolve/main/deblurring_nafnet_2025may.onnx"),
@@ -1118,6 +1134,7 @@ public class MLEngineInstance implements ProviderDisposable {
          * input cap.
          */
         SWIN2SR_UPSCALE("swin2sr-upscale",
+                R.string.model_name_swin2sr_upscale,
                 "Photo Restore Upscale (Swin2SR)",
                 "~51.3 MB",
                 "https://huggingface.co/onnx-community/swin2SR-realworld-sr-x4-64-bsrgan-psnr-ONNX/resolve/main/onnx/model.onnx"),
@@ -1164,6 +1181,7 @@ public class MLEngineInstance implements ProviderDisposable {
          * session-lifetime instead of app-lifetime.
          */
         DEPTH_ESTIMATION("depth-estimation",
+                R.string.model_name_depth_estimation,
                 "Depth Estimation (Depth Anything V2)",
                 "~99 MB",
                 "https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/main/onnx/model.onnx"),
@@ -1226,6 +1244,7 @@ public class MLEngineInstance implements ProviderDisposable {
          * MagicEraser pattern) as the last resort.
          */
         SUBJECT_SEG("subject-segmentation",
+                R.string.model_name_subject_seg,
                 "Subject Background Removal (ISNet)",
                 "~171 MB",
                 "https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx",
@@ -1233,19 +1252,23 @@ public class MLEngineInstance implements ProviderDisposable {
                 178_648_008L);
 
         private final String mId;
+        @StringRes
+        private final int mNameRes;
         private final String mDisplayName;
         private final String mDisplaySize;
         private final String mDownloadUrl;
         private final String mPinnedSha256;
         private final long mPinnedLength;
 
-        ModelType(String id, String displayName, String displaySize, String downloadUrl) {
-            this(id, displayName, displaySize, downloadUrl, null, 0L);
+        ModelType(String id, @StringRes int nameRes, String displayName, String displaySize,
+                  String downloadUrl) {
+            this(id, nameRes, displayName, displaySize, downloadUrl, null, 0L);
         }
 
-        ModelType(String id, String displayName, String displaySize, String downloadUrl,
-                  String pinnedSha256, long pinnedLength) {
+        ModelType(String id, @StringRes int nameRes, String displayName, String displaySize,
+                  String downloadUrl, String pinnedSha256, long pinnedLength) {
             mId = id;
+            mNameRes = nameRes;
             mDisplayName = displayName;
             mDisplaySize = displaySize;
             mDownloadUrl = downloadUrl;
@@ -1261,10 +1284,22 @@ public class MLEngineInstance implements ProviderDisposable {
         }
 
         /**
-         * Human readable name to be displayed on UI
+         * English display name of the model, kept for the logs, the
+         * exception messages (ModelDownloader, requireModelFile, the
+         * storage manager) and the instrumented-test helpers — the UI
+         * resolves the localized {@link #getDisplayNameRes()} instead
          */
         public String getDisplayName() {
             return mDisplayName;
+        }
+
+        /**
+         * Localized display name resource of the model, resolved by the UI
+         * through Context.getString for the current locale
+         */
+        @StringRes
+        public int getDisplayNameRes() {
+            return mNameRes;
         }
 
         /**

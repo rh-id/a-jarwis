@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="model_name_face_detect">人脸检测 (YuNet)</string>
+    <string name="model_name_face_recognizer">人脸识别 (SFace)</string>
+    <string name="model_name_nst_mosaic">神经风格：Mosaic</string>
+    <string name="model_name_nst_candy">神经风格：Candy</string>
+    <string name="model_name_nst_rain_princess">神经风格：Rain Princess</string>
+    <string name="model_name_nst_udnie">神经风格：Udnie</string>
+    <string name="model_name_nst_pointilism">神经风格：Pointilism</string>
+    <string name="model_name_person_seg">人像分割 (PP-HumanSeg)</string>
+    <string name="model_name_efficient_sam">物体遮罩 (EfficientSAM)</string>
+    <string name="model_name_lama">LaMa 图像修补</string>
+    <string name="model_name_ai_image_detect">AI 图像检测器 (CommunityForensics)</string>
+    <string name="model_name_nafnet_deblur">照片修复 (NAFNet)</string>
+    <string name="model_name_swin2sr_upscale">照片修复放大 (Swin2SR)</string>
+    <string name="model_name_depth_estimation">深度估计 (Depth Anything V2)</string>
+    <string name="model_name_subject_seg">主体背景移除 (ISNet)</string>
+    <string name="feature_label_remove_background">移除背景</string>
+    <string name="feature_label_lens_blur">镜头模糊</string>
+    <string name="feature_label_magic_eraser">魔法橡皮擦</string>
+    <string name="feature_label_ai_image_detect">AI 图像检测器</string>
+    <string name="feature_label_photo_restore_deblur">照片修复 (去除模糊)</string>
+    <string name="feature_label_photo_restore_upscale">照片修复 (放大)</string>
+    <string name="feature_label_portrait_mode">人像模式</string>
+    <string name="feature_label_blur_face">人脸模糊</string>
+    <string name="feature_label_neural_style">神经风格迁移</string>
+</resources>

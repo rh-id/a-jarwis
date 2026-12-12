@@ -22,12 +22,15 @@ public final class ModelStorageEntry implements Serializable {
      */
     public final String modelId;
     /**
-     * Human readable model name (the ModelType enum's hardcoded display name)
+     * Human readable model name, localized at snapshot time from the
+     * ModelType enum's display name resource (UI-only, never logged: the
+     * logs use the model id / the English enum names)
      */
     public final String displayName;
     /**
      * User-facing feature label the model powers (e.g. "Magic Eraser"),
-     * hardcoded English per model id by ModelStorageManager
+     * localized at snapshot time by ModelStorageManager from its
+     * model id → label resource mapping (UI-only, never logged)
      */
     public final String featureLabel;
     /**

@@ -631,11 +631,11 @@ public class StoragePage extends StatefulView<Activity> implements RequireCompon
                         .subscribe((deleted, throwable) -> {
                             if (throwable != null) {
                                 mLogger.e(TAG, "Failed to delete model "
-                                        + entry.displayName, throwable);
+                                        + entry.modelId, throwable);
                                 showToast(R.string.msg_storage_delete_failed);
                             } else if (!deleted) {
                                 mLogger.e(TAG, "Model file of "
-                                        + entry.displayName
+                                        + entry.modelId
                                         + " is still present after the delete");
                                 showToast(R.string.msg_storage_delete_failed);
                             }
@@ -725,7 +725,7 @@ public class StoragePage extends StatefulView<Activity> implements RequireCompon
                         .subscribe((started, throwable) -> {
                             if (throwable != null) {
                                 mLogger.e(TAG, "Failed to enqueue the download of "
-                                        + entry.displayName, throwable);
+                                        + entry.modelId, throwable);
                                 showToast(R.string.msg_storage_download_failed);
                             }
                             loadState();

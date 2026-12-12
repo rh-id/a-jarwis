@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="model_name_face_detect">Andlitsgreining (YuNet)</string>
+    <string name="model_name_face_recognizer">Andlitsþekking (SFace)</string>
+    <string name="model_name_nst_mosaic">Tauganetsstíll: Mosaic</string>
+    <string name="model_name_nst_candy">Tauganetsstíll: Candy</string>
+    <string name="model_name_nst_rain_princess">Tauganetsstíll: Rain Princess</string>
+    <string name="model_name_nst_udnie">Tauganetsstíll: Udnie</string>
+    <string name="model_name_nst_pointilism">Tauganetsstíll: Pointilism</string>
+    <string name="model_name_person_seg">Aðgreining portréttmyndar (PP-HumanSeg)</string>
+    <string name="model_name_efficient_sam">Hlutmaski (EfficientSAM)</string>
+    <string name="model_name_lama">LaMa myndviðgerð</string>
+    <string name="model_name_ai_image_detect">Gervigreindarmyndaskynjari (CommunityForensics)</string>
+    <string name="model_name_nafnet_deblur">Endurheimta mynd (NAFNet)</string>
+    <string name="model_name_swin2sr_upscale">Myndastækkun (Swin2SR)</string>
+    <string name="model_name_depth_estimation">Dýptarmat (Depth Anything V2)</string>
+    <string name="model_name_subject_seg">Fjarlægja bakgrunn aðalefnis (ISNet)</string>
+    <string name="feature_label_remove_background">Fjarlægja bakgrunn</string>
+    <string name="feature_label_lens_blur">Linsudof</string>
+    <string name="feature_label_magic_eraser">Galdraeyðari</string>
+    <string name="feature_label_ai_image_detect">Gervigreindarmyndaskynjari</string>
+    <string name="feature_label_photo_restore_deblur">Endurheimta mynd (Afþoka)</string>
+    <string name="feature_label_photo_restore_upscale">Endurheimta mynd (Stækka)</string>
+    <string name="feature_label_portrait_mode">Portrétthamur</string>
+    <string name="feature_label_blur_face">Móða andlit</string>
+    <string name="feature_label_neural_style">Tauganetsstíll</string>
+</resources>

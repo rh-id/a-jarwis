@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="model_name_face_detect">Deteksi Wajah (YuNet)</string>
+    <string name="model_name_face_recognizer">Pengenalan Wajah (SFace)</string>
+    <string name="model_name_nst_mosaic">Neural Style: Mosaic</string>
+    <string name="model_name_nst_candy">Neural Style: Candy</string>
+    <string name="model_name_nst_rain_princess">Neural Style: Rain Princess</string>
+    <string name="model_name_nst_udnie">Neural Style: Udnie</string>
+    <string name="model_name_nst_pointilism">Neural Style: Pointilism</string>
+    <string name="model_name_person_seg">Segmentasi Potret (PP-HumanSeg)</string>
+    <string name="model_name_efficient_sam">Masker Objek (EfficientSAM)</string>
+    <string name="model_name_lama">Inpainting LaMa</string>
+    <string name="model_name_ai_image_detect">Detektor Gambar AI (CommunityForensics)</string>
+    <string name="model_name_nafnet_deblur">Pulihkan Foto (NAFNet)</string>
+    <string name="model_name_swin2sr_upscale">Pembesaran Foto (Swin2SR)</string>
+    <string name="model_name_depth_estimation">Estimasi Kedalaman (Depth Anything V2)</string>
+    <string name="model_name_subject_seg">Hapus Latar Belakang Subjek (ISNet)</string>
+    <string name="feature_label_remove_background">Hapus Latar Belakang</string>
+    <string name="feature_label_lens_blur">Kabur Lensa</string>
+    <string name="feature_label_magic_eraser">Penghapus Ajaib</string>
+    <string name="feature_label_ai_image_detect">Detektor Gambar AI</string>
+    <string name="feature_label_photo_restore_deblur">Pulihkan Foto (Kurangi Buram)</string>
+    <string name="feature_label_photo_restore_upscale">Pulihkan Foto (Perbesar)</string>
+    <string name="feature_label_portrait_mode">Mode Potret</string>
+    <string name="feature_label_blur_face">Buramkan Wajah</string>
+    <string name="feature_label_neural_style">Neural Style Transfer</string>
+</resources>

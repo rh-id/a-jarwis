@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
+import m.co.rh.id.a_jarwis.ml_engine.R;
 import m.co.rh.id.a_jarwis.ml_engine.model.ModelStorageEntry;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.MLEngineInstance.ModelType;
 import m.co.rh.id.a_jarwis.ml_engine.workmanager.ModelDownloadWorker;
@@ -81,29 +82,31 @@ public class ModelStorageManager {
     private static final int RESURRECTION_MAX_ATTEMPTS = 3;
 
     /**
-     * User-facing feature label per model id (hardcoded English, the same
-     * convention as the ModelType display names): the grouping key of the
-     * storage page rows, answering "which feature will re-download this"
+     * User-facing feature label resource per model id (the same convention
+     * as the ModelType display name resources): the grouping key of the
+     * storage page rows, answering "which feature will re-download this".
+     * Resolved to the current locale at snapshot time (see
+     * {@link #featureLabelFor})
      */
-    private static final Map<String, String> FEATURE_LABELS = buildFeatureLabels();
+    private static final Map<String, Integer> FEATURE_LABELS = buildFeatureLabels();
 
-    private static Map<String, String> buildFeatureLabels() {
-        Map<String, String> featureLabels = new HashMap<>();
-        featureLabels.put("subject-segmentation", "Remove Background");
-        featureLabels.put("depth-estimation", "Lens Blur");
-        featureLabels.put("efficient-sam", "Magic Eraser");
-        featureLabels.put("lama", "Magic Eraser");
-        featureLabels.put("ai-image-detect", "AI Image Detector");
-        featureLabels.put("nafnet-deblur", "Photo Restore (Deblur)");
-        featureLabels.put("swin2sr-upscale", "Photo Restore (Upscale)");
-        featureLabels.put("person-segmentation", "Portrait Mode");
-        featureLabels.put("face-detect", "Blur Face");
-        featureLabels.put("face-recognizer", "Blur Face");
-        featureLabels.put("nst-mosaic", "Neural Style Transfer");
-        featureLabels.put("nst-candy", "Neural Style Transfer");
-        featureLabels.put("nst-rain-princess", "Neural Style Transfer");
-        featureLabels.put("nst-udnie", "Neural Style Transfer");
-        featureLabels.put("nst-pointilism", "Neural Style Transfer");
+    private static Map<String, Integer> buildFeatureLabels() {
+        Map<String, Integer> featureLabels = new HashMap<>();
+        featureLabels.put("subject-segmentation", R.string.feature_label_remove_background);
+        featureLabels.put("depth-estimation", R.string.feature_label_lens_blur);
+        featureLabels.put("efficient-sam", R.string.feature_label_magic_eraser);
+        featureLabels.put("lama", R.string.feature_label_magic_eraser);
+        featureLabels.put("ai-image-detect", R.string.feature_label_ai_image_detect);
+        featureLabels.put("nafnet-deblur", R.string.feature_label_photo_restore_deblur);
+        featureLabels.put("swin2sr-upscale", R.string.feature_label_photo_restore_upscale);
+        featureLabels.put("person-segmentation", R.string.feature_label_portrait_mode);
+        featureLabels.put("face-detect", R.string.feature_label_blur_face);
+        featureLabels.put("face-recognizer", R.string.feature_label_blur_face);
+        featureLabels.put("nst-mosaic", R.string.feature_label_neural_style);
+        featureLabels.put("nst-candy", R.string.feature_label_neural_style);
+        featureLabels.put("nst-rain-princess", R.string.feature_label_neural_style);
+        featureLabels.put("nst-udnie", R.string.feature_label_neural_style);
+        featureLabels.put("nst-pointilism", R.string.feature_label_neural_style);
         return featureLabels;
     }
 
@@ -162,7 +165,8 @@ public class ModelStorageManager {
             // see the FLAG CONSISTENCY RULE above: the file wins over a
             // stale RUNNING/ENQUEUED work record
             boolean downloading = isDownloading(modelId) && !downloaded;
-            entries.add(new ModelStorageEntry(modelId, modelType.getDisplayName(),
+            entries.add(new ModelStorageEntry(modelId,
+                    mAppContext.getString(modelType.getDisplayNameRes()),
                     featureLabelFor(modelId), downloaded, sizeBytes,
                     lastUsedAtMillis, downloading, modelType.getDisplaySize()));
         }
@@ -330,11 +334,13 @@ public class ModelStorageManager {
 
     /**
      * Feature label of the given model id (see {@link #FEATURE_LABELS}),
-     * falling back to the raw id so the UI always shows something
+     * resolved to the current locale, falling back to the raw id so the UI
+     * always shows something
      */
-    private static String featureLabelFor(String modelId) {
-        String featureLabel = FEATURE_LABELS.get(modelId);
-        return featureLabel == null ? modelId : featureLabel;
+    private String featureLabelFor(String modelId) {
+        Integer featureLabelRes = FEATURE_LABELS.get(modelId);
+        return featureLabelRes == null ? modelId
+                : mAppContext.getString(featureLabelRes);
     }
 
     /**

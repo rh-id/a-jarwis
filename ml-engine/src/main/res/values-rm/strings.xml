@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="model_name_face_detect">Tschertga da ftgnas (YuNet)</string>
+    <string name="model_name_face_recognizer">Renconuschientscha da ftgnas (SFace)</string>
+    <string name="model_name_nst_mosaic">Stil neural: Mosaic</string>
+    <string name="model_name_nst_candy">Stil neural: Candy</string>
+    <string name="model_name_nst_rain_princess">Stil neural: Rain Princess</string>
+    <string name="model_name_nst_udnie">Stil neural: Udnie</string>
+    <string name="model_name_nst_pointilism">Stil neural: Pointilism</string>
+    <string name="model_name_person_seg">Segmentaziun da ritratscha (PP-HumanSeg)</string>
+    <string name="model_name_efficient_sam">Mascha dad objects (EfficientSAM)</string>
+    <string name="model_name_lama">Reparatura da maletg LaMa</string>
+    <string name="model_name_ai_image_detect">Detector da maletgs IA (CommunityForensics)</string>
+    <string name="model_name_nafnet_deblur">Restauraziun da fotos (NAFNet)</string>
+    <string name="model_name_swin2sr_upscale">Engrondiment da fotos (Swin2SR)</string>
+    <string name="model_name_depth_estimation">Stima da profunditad (Depth Anything V2)</string>
+    <string name="model_name_subject_seg">Allontanar il fund dal motiv (ISNet)</string>
+    <string name="feature_label_remove_background">Allontanar il fund</string>
+    <string name="feature_label_lens_blur">Sfumatura da lent</string>
+    <string name="feature_label_magic_eraser">Radiera magica</string>
+    <string name="feature_label_ai_image_detect">Detector da maletgs IA</string>
+    <string name="feature_label_photo_restore_deblur">Restauraziun da fotos (Sclarir il maletg)</string>
+    <string name="feature_label_photo_restore_upscale">Restauraziun da fotos (Engrondir)</string>
+    <string name="feature_label_portrait_mode">Modus da ritratscha</string>
+    <string name="feature_label_blur_face">Sfumar la ftgna</string>
+    <string name="feature_label_neural_style">Transfert da stil neural</string>
+</resources>

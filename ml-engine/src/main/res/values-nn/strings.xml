@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="model_name_face_detect">Ansiktsoppdaging (YuNet)</string>
+    <string name="model_name_face_recognizer">Ansiktsgjenkjenning (SFace)</string>
+    <string name="model_name_nst_mosaic">Nevrall stil: Mosaic</string>
+    <string name="model_name_nst_candy">Nevrall stil: Candy</string>
+    <string name="model_name_nst_rain_princess">Nevrall stil: Rain Princess</string>
+    <string name="model_name_nst_udnie">Nevrall stil: Udnie</string>
+    <string name="model_name_nst_pointilism">Nevrall stil: Pointilism</string>
+    <string name="model_name_person_seg">Portrettsegmentering (PP-HumanSeg)</string>
+    <string name="model_name_efficient_sam">Objektmaske (EfficientSAM)</string>
+    <string name="model_name_lama">LaMa-biletreparasjon</string>
+    <string name="model_name_ai_image_detect">AI-biletdetektor (CommunityForensics)</string>
+    <string name="model_name_nafnet_deblur">Fotorestaurering (NAFNet)</string>
+    <string name="model_name_swin2sr_upscale">Oppskalering av bilete (Swin2SR)</string>
+    <string name="model_name_depth_estimation">Djupnestimering (Depth Anything V2)</string>
+    <string name="model_name_subject_seg">Fjern motivbakgrunn (ISNet)</string>
+    <string name="feature_label_remove_background">Fjern bakgrunn</string>
+    <string name="feature_label_lens_blur">Linseuskarphet</string>
+    <string name="feature_label_magic_eraser">Magisk viskeler</string>
+    <string name="feature_label_ai_image_detect">AI-biletdetektor</string>
+    <string name="feature_label_photo_restore_deblur">Fotorestaurering (Fjern uskarpheit)</string>
+    <string name="feature_label_photo_restore_upscale">Fotorestaurering (Oppskaler)</string>
+    <string name="feature_label_portrait_mode">Portrettmodus</string>
+    <string name="feature_label_blur_face">Uklargjer ansikt</string>
+    <string name="feature_label_neural_style">Nevrall stiloverføring</string>
+</resources>

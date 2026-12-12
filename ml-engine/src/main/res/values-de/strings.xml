@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="model_name_face_detect">Gesichtserkennung (YuNet)</string>
+    <string name="model_name_face_recognizer">Gesichtsidentifikation (SFace)</string>
+    <string name="model_name_nst_mosaic">Neuronaler Stil: Mosaic</string>
+    <string name="model_name_nst_candy">Neuronaler Stil: Candy</string>
+    <string name="model_name_nst_rain_princess">Neuronaler Stil: Rain Princess</string>
+    <string name="model_name_nst_udnie">Neuronaler Stil: Udnie</string>
+    <string name="model_name_nst_pointilism">Neuronaler Stil: Pointilism</string>
+    <string name="model_name_person_seg">Porträtsegmentierung (PP-HumanSeg)</string>
+    <string name="model_name_efficient_sam">Objektmaske (EfficientSAM)</string>
+    <string name="model_name_lama">LaMa-Bildrekonstruktion</string>
+    <string name="model_name_ai_image_detect">KI-Bilderkennung (CommunityForensics)</string>
+    <string name="model_name_nafnet_deblur">Foto-Wiederherstellung (NAFNet)</string>
+    <string name="model_name_swin2sr_upscale">Foto-Hochskalierung (Swin2SR)</string>
+    <string name="model_name_depth_estimation">Tiefenschätzung (Depth Anything V2)</string>
+    <string name="model_name_subject_seg">Motivfreistellung (ISNet)</string>
+    <string name="feature_label_remove_background">Hintergrund entfernen</string>
+    <string name="feature_label_lens_blur">Objektivunschärfe</string>
+    <string name="feature_label_magic_eraser">Magischer Radierer</string>
+    <string name="feature_label_ai_image_detect">KI-Bilderkennung</string>
+    <string name="feature_label_photo_restore_deblur">Foto-Wiederherstellung (Enschärfen)</string>
+    <string name="feature_label_photo_restore_upscale">Foto-Wiederherstellung (Hochskalieren)</string>
+    <string name="feature_label_portrait_mode">Porträtmodus</string>
+    <string name="feature_label_blur_face">Gesicht weichzeichnen</string>
+    <string name="feature_label_neural_style">Neuronaler Stiltransfer</string>
+</resources>

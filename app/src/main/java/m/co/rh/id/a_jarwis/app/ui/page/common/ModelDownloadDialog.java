@@ -98,7 +98,7 @@ public class ModelDownloadDialog extends StatefulViewDialog<Activity> implements
         mProgressBar = contentView.findViewById(R.id.progressBar);
         mModels = parseArgs();
         textMessage.setText(activity.getString(R.string.msg_model_download_prompt,
-                buildModelListText(mModels)));
+                buildModelListText(activity, mModels)));
         mAlertDialog = new AlertDialog.Builder(activity)
                 .setTitle(R.string.title_download_model)
                 .setView(contentView)
@@ -135,17 +135,18 @@ public class ModelDownloadDialog extends StatefulViewDialog<Activity> implements
 
     /**
      * Human readable prompt lines of the models to download, resolved from
-     * the opaque ids through the engine instance's display helpers (an
-     * unknown id degrades to the raw id so the prompt always shows something)
+     * the opaque ids through the engine instance's localized display helpers
+     * (an unknown id degrades to the raw id so the prompt always shows
+     * something)
      */
-    private String buildModelListText(List<String> models) {
+    private String buildModelListText(Activity activity, List<String> models) {
         MLEngineInstance engineInstance = mMLEngineInstance.get();
         StringBuilder stringBuilder = new StringBuilder();
         for (String modelId : models) {
             if (stringBuilder.length() > 0) {
                 stringBuilder.append("\n");
             }
-            stringBuilder.append(engineInstance.displayNameFor(modelId))
+            stringBuilder.append(engineInstance.displayNameFor(activity, modelId))
                     .append(" (")
                     .append(engineInstance.displaySizeFor(modelId))
                     .append(")");

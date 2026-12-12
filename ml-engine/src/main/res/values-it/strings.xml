@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="model_name_face_detect">Rilevamento dei volti (YuNet)</string>
+    <string name="model_name_face_recognizer">Riconoscimento dei volti (SFace)</string>
+    <string name="model_name_nst_mosaic">Stile neurale: Mosaic</string>
+    <string name="model_name_nst_candy">Stile neurale: Candy</string>
+    <string name="model_name_nst_rain_princess">Stile neurale: Rain Princess</string>
+    <string name="model_name_nst_udnie">Stile neurale: Udnie</string>
+    <string name="model_name_nst_pointilism">Stile neurale: Pointilism</string>
+    <string name="model_name_person_seg">Segmentazione del ritratto (PP-HumanSeg)</string>
+    <string name="model_name_efficient_sam">Maschera oggetto (EfficientSAM)</string>
+    <string name="model_name_lama">Ricostruzione immagini LaMa</string>
+    <string name="model_name_ai_image_detect">Rilevatore di immagini IA (CommunityForensics)</string>
+    <string name="model_name_nafnet_deblur">Restauro foto (NAFNet)</string>
+    <string name="model_name_swin2sr_upscale">Ingrandimento foto (Swin2SR)</string>
+    <string name="model_name_depth_estimation">Stima della profondità (Depth Anything V2)</string>
+    <string name="model_name_subject_seg">Rimozione sfondo soggetto (ISNet)</string>
+    <string name="feature_label_remove_background">Rimuovi sfondo</string>
+    <string name="feature_label_lens_blur">Sfocatura lente</string>
+    <string name="feature_label_magic_eraser">Gomma magica</string>
+    <string name="feature_label_ai_image_detect">Rilevatore di immagini IA</string>
+    <string name="feature_label_photo_restore_deblur">Restauro foto (Riduci sfocatura)</string>
+    <string name="feature_label_photo_restore_upscale">Restauro foto (Ingrandisci)</string>
+    <string name="feature_label_portrait_mode">Modalità ritratto</string>
+    <string name="feature_label_blur_face">Sfoca il viso</string>
+    <string name="feature_label_neural_style">Trasferimento di stile neurale</string>
+</resources>

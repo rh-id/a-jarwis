@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="model_name_face_detect">Näotuvastus (YuNet)</string>
+    <string name="model_name_face_recognizer">Näoäratundmine (SFace)</string>
+    <string name="model_name_nst_mosaic">Tehisintellekti stiil: Mosaic</string>
+    <string name="model_name_nst_candy">Tehisintellekti stiil: Candy</string>
+    <string name="model_name_nst_rain_princess">Tehisintellekti stiil: Rain Princess</string>
+    <string name="model_name_nst_udnie">Tehisintellekti stiil: Udnie</string>
+    <string name="model_name_nst_pointilism">Tehisintellekti stiil: Pointilism</string>
+    <string name="model_name_person_seg">Portreesegmenteerimine (PP-HumanSeg)</string>
+    <string name="model_name_efficient_sam">Objektimask (EfficientSAM)</string>
+    <string name="model_name_lama">LaMa pilditäitmine</string>
+    <string name="model_name_ai_image_detect">AI-pildituvastaja (CommunityForensics)</string>
+    <string name="model_name_nafnet_deblur">Fototaastamine (NAFNet)</string>
+    <string name="model_name_swin2sr_upscale">Fotosuurendus (Swin2SR)</string>
+    <string name="model_name_depth_estimation">Sügavuse hindamine (Depth Anything V2)</string>
+    <string name="model_name_subject_seg">Motiivi tausta eemaldamine (ISNet)</string>
+    <string name="feature_label_remove_background">Eemalda taust</string>
+    <string name="feature_label_lens_blur">Läätse hägu</string>
+    <string name="feature_label_magic_eraser">Võlukustutaja</string>
+    <string name="feature_label_ai_image_detect">AI-pildituvastaja</string>
+    <string name="feature_label_photo_restore_deblur">Fototaastamine (Teravusta)</string>
+    <string name="feature_label_photo_restore_upscale">Fototaastamine (Suuenda)</string>
+    <string name="feature_label_portrait_mode">Portreerežiim</string>
+    <string name="feature_label_blur_face">Näo hägustamine</string>
+    <string name="feature_label_neural_style">Tehisintellekti stiiliefekt</string>
+</resources>

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="model_name_face_detect">Face Detection (YuNet)</string>
+    <string name="model_name_face_recognizer">Face Recognition (SFace)</string>
+    <string name="model_name_nst_mosaic">Neural Style: Mosaic</string>
+    <string name="model_name_nst_candy">Neural Style: Candy</string>
+    <string name="model_name_nst_rain_princess">Neural Style: Rain Princess</string>
+    <string name="model_name_nst_udnie">Neural Style: Udnie</string>
+    <string name="model_name_nst_pointilism">Neural Style: Pointilism</string>
+    <string name="model_name_person_seg">Portrait Segmentation (PP-HumanSeg)</string>
+    <string name="model_name_efficient_sam">Object Mask (EfficientSAM)</string>
+    <string name="model_name_lama">LaMa Inpainting</string>
+    <string name="model_name_ai_image_detect">AI Image Detector (CommunityForensics)</string>
+    <string name="model_name_nafnet_deblur">Photo Restore (NAFNet)</string>
+    <string name="model_name_swin2sr_upscale">Photo Restore Upscale (Swin2SR)</string>
+    <string name="model_name_depth_estimation">Depth Estimation (Depth Anything V2)</string>
+    <string name="model_name_subject_seg">Subject Background Removal (ISNet)</string>
+    <string name="feature_label_remove_background">Remove Background</string>
+    <string name="feature_label_lens_blur">Lens Blur</string>
+    <string name="feature_label_magic_eraser">Magic Eraser</string>
+    <string name="feature_label_ai_image_detect">AI Image Detector</string>
+    <string name="feature_label_photo_restore_deblur">Photo Restore (Deblur)</string>
+    <string name="feature_label_photo_restore_upscale">Photo Restore (Upscale)</string>
+    <string name="feature_label_portrait_mode">Portrait Mode</string>
+    <string name="feature_label_blur_face">Blur Face</string>
+    <string name="feature_label_neural_style">Neural Style Transfer</string>
+</resources>
