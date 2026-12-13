@@ -34,6 +34,7 @@ import m.co.rh.id.a_jarwis.base.provider.component.helper.FileHelper;
 import m.co.rh.id.a_jarwis.base.provider.component.helper.ImageHelper;
 import m.co.rh.id.a_jarwis.base.provider.component.helper.MediaHelper;
 import m.co.rh.id.a_jarwis.base.rx.RxDisposer;
+import m.co.rh.id.a_jarwis.base.ui.component.ZoomPanController;
 import m.co.rh.id.a_jarwis.base.util.UiUtils;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.SubjectSegEngine;
 import m.co.rh.id.a_jarwis.settings.provider.component.SettingsSharedPreferences;
@@ -81,7 +82,7 @@ import m.co.rh.id.aprovider.Provider;
  * the editor re-enables and stays usable (the MagicEraser self-heal
  * pattern). A native abort that never reaches Java is not covered by this.
  */
-public class BackgroundRemovalEditorPage extends StatefulView<Activity> implements RequireComponent<Provider>, NavOnBackPressed<Activity>, View.OnClickListener {
+public class BackgroundRemovalEditorPage extends StatefulView<Activity> implements RequireComponent<Provider>, NavOnBackPressed<Activity>, View.OnClickListener, ZoomPanController.CompareHost {
 
     private static final String TAG = "BackgroundRemovalEditorPage";
 
@@ -130,6 +131,13 @@ public class BackgroundRemovalEditorPage extends StatefulView<Activity> implemen
     private static class ResultCache {
         private final boolean mHasSubject;
         private final Bitmap mResult;
+        /**
+         * The un-composited base preview this result was built from, the
+         * hold-to-compare source, null when no base preview exists (a
+         * no-subject image displays the original preview itself). The
+         * ownership moves to the page compare cache on acceptance.
+         */
+        private Bitmap mBasePreview;
 
         private ResultCache(boolean hasSubject, Bitmap result) {
             mHasSubject = hasSubject;
@@ -194,6 +202,11 @@ public class BackgroundRemovalEditorPage extends StatefulView<Activity> implemen
 
     // view
     private transient AppCompatImageView mImageView;
+    /**
+     * Pinch-zoom/pan/double-tap/hold-to-compare controller of the preview
+     * image view, transient only (never part of the navigator snapshot)
+     */
+    private transient ZoomPanController mZoomPanController;
     private transient AppCompatTextView mTextNoSubject;
     /**
      * Busy-guard progress dialog of the editor pipelines (see
@@ -209,6 +222,13 @@ public class BackgroundRemovalEditorPage extends StatefulView<Activity> implemen
      * ResultCache bitmap or the raw preview of a no-subject image
      */
     private transient Bitmap mDisplayBitmap;
+    /**
+     * Transient compare cache: the un-composited base preview of the
+     * currently displayed result, the hold-to-compare source (null on a
+     * no-subject image, nothing was composited away). Recycled when replaced
+     * (guarded by the compare end) and on dispose, never serialized.
+     */
+    private transient Bitmap mComparePreview;
     private transient boolean mIsSegmenting;
     private transient boolean mNoSubjectToastShown;
     private transient SaveResult mSaveResult;
@@ -242,6 +262,9 @@ public class BackgroundRemovalEditorPage extends StatefulView<Activity> implemen
         mSessionSourceFiles = new ArrayList<>();
     }
 
+    // ClickableViewAccessibility is suppressed because the zoom controller
+    // calls performClick when a tap is handled
+    @SuppressLint("ClickableViewAccessibility")
     @Override
     protected View createView(Activity activity, ViewGroup container) {
         View rootView = activity.getLayoutInflater().inflate(
@@ -258,6 +281,13 @@ public class BackgroundRemovalEditorPage extends StatefulView<Activity> implemen
             }
         });
         mImageView = rootView.findViewById(R.id.imageView);
+        // pinch-zoom/pan navigation with the hold-to-compare peek of the
+        // original preview, the controller switches the image view to the
+        // MATRIX scale type and computes the fit itself
+        mZoomPanController = new ZoomPanController(mImageView);
+        mZoomPanController.setCompareHost(this);
+        mImageView.setOnTouchListener((v, event) -> mZoomPanController.onTouch(event));
+        mImageView.setContentDescription(activity.getString(R.string.editor_hold_to_compare));
         mTextNoSubject = rootView.findViewById(R.id.text_no_subject);
         View saveButton = rootView.findViewById(R.id.button_save);
         saveButton.setOnClickListener(this);
@@ -315,6 +345,12 @@ public class BackgroundRemovalEditorPage extends StatefulView<Activity> implemen
     @Override
     public void dispose(Activity activity) {
         super.dispose(activity);
+        if (mZoomPanController != null) {
+            // close a pending compare display before any bitmap is recycled
+            mZoomPanController.endCompare();
+            mZoomPanController.detach();
+            mZoomPanController = null;
+        }
         if (mProgressDialog != null) {
             mProgressDialog.dispose();
             mProgressDialog = null;
@@ -324,6 +360,7 @@ public class BackgroundRemovalEditorPage extends StatefulView<Activity> implemen
             mResultCache.mResult.recycle();
         }
         mResultCache = null;
+        recycleComparePreview();
         if (mDisplayBitmap != null) {
             mDisplayBitmap.recycle();
             mDisplayBitmap = null;
@@ -373,6 +410,26 @@ public class BackgroundRemovalEditorPage extends StatefulView<Activity> implemen
             saveImage();
         } else if (id == R.id.button_share) {
             shareImage();
+        }
+    }
+
+    @Override
+    public void onCompareStart() {
+        // hold-to-compare peek: swap the un-composited base preview in, the
+        // controller derives the display matrix from its own fit while
+        // preserving the current zoom (unavailable on a no-subject image,
+        // nothing was composited away)
+        if (mZoomPanController != null && mComparePreview != null) {
+            mZoomPanController.startCompare(mComparePreview);
+        }
+    }
+
+    @Override
+    public void onCompareEnd() {
+        // the peek reverts to the composited result, guarded (a no-op when
+        // the compare was already ended internally)
+        if (mZoomPanController != null) {
+            mZoomPanController.endCompare();
         }
     }
 
@@ -558,6 +615,11 @@ public class BackgroundRemovalEditorPage extends StatefulView<Activity> implemen
                     if (mResultCache != null && mResultCache.mResult != resultCache.mResult) {
                         mResultCache.mResult.recycle();
                     }
+                    recycleComparePreview();
+                    // the ownership of the compare source moves from the
+                    // result cache to the page compare cache
+                    mComparePreview = resultCache.mBasePreview;
+                    resultCache.mBasePreview = null;
                     mResultCache = resultCache;
                     showResult(resultCache.mResult);
                     updateNoSubjectNote(resultCache.mHasSubject);
@@ -574,6 +636,7 @@ public class BackgroundRemovalEditorPage extends StatefulView<Activity> implemen
     private ResultCache buildResult(EditorState editorState) throws IOException {
         Uri uri = Uri.parse(editorState.mSourceUri);
         Bitmap preview = mImageHelper.decodeDownscaledBitmap(uri, PREVIEW_MAX_DIM);
+        Bitmap basePreview = null;
         try {
             boolean hasSubject = Boolean.TRUE.equals(editorState.mHasSubject);
             Bitmap result;
@@ -585,10 +648,16 @@ public class BackgroundRemovalEditorPage extends StatefulView<Activity> implemen
                 preview = null; // the ownership moved to the ResultCache
             } else {
                 result = mSubjectSegEngine.removeBackground(MASK_CACHE_KEY, preview);
-                preview.recycle();
+                // the un-composited preview is kept as the hold-to-compare
+                // source, its ownership moves into the ResultCache (moved
+                // only after the composite succeeded, the catch below
+                // recycles it on any failure)
+                basePreview = preview;
                 preview = null;
             }
-            return new ResultCache(hasSubject, result);
+            ResultCache resultCache = new ResultCache(hasSubject, result);
+            resultCache.mBasePreview = basePreview;
+            return resultCache;
         } catch (Exception | OutOfMemoryError e) {
             if (preview != null) {
                 preview.recycle();
@@ -607,8 +676,26 @@ public class BackgroundRemovalEditorPage extends StatefulView<Activity> implemen
             mDisplayBitmap.recycle();
         }
         mDisplayBitmap = result;
-        mImageView.setImageBitmap(result);
-        mImageView.invalidate();
+        if (mZoomPanController != null) {
+            // the controller owns the display swap (fit/zoom matrix), a
+            // same-size re-render keeps the zoom state
+            mZoomPanController.onNewBitmap(result);
+        }
+    }
+
+    /**
+     * Recycle the current compare source: the compare display is closed
+     * first (the source may be the displayed compare bitmap) then the
+     * bitmap is recycled
+     */
+    private void recycleComparePreview() {
+        if (mZoomPanController != null) {
+            mZoomPanController.endCompare();
+        }
+        if (mComparePreview != null) {
+            mComparePreview.recycle();
+            mComparePreview = null;
+        }
     }
 
     private void updateNoSubjectNote(Boolean hasSubject) {

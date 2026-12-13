@@ -51,6 +51,7 @@ import m.co.rh.id.a_jarwis.base.provider.component.helper.FileHelper;
 import m.co.rh.id.a_jarwis.base.provider.component.helper.ImageHelper;
 import m.co.rh.id.a_jarwis.base.provider.component.helper.MediaHelper;
 import m.co.rh.id.a_jarwis.base.rx.RxDisposer;
+import m.co.rh.id.a_jarwis.base.ui.component.ZoomPanController;
 import m.co.rh.id.a_jarwis.base.util.UiUtils;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.STEngine;
 import m.co.rh.id.a_jarwis.settings.provider.component.SettingsSharedPreferences;
@@ -71,7 +72,7 @@ import m.co.rh.id.aprovider.Provider;
  * applies the selected style at the full resolution before writing the result
  * to the gallery/temp file.
  */
-public class StyleEditorPage extends StatefulView<Activity> implements RequireComponent<Provider>, NavOnBackPressed<Activity>, View.OnClickListener {
+public class StyleEditorPage extends StatefulView<Activity> implements RequireComponent<Provider>, NavOnBackPressed<Activity>, View.OnClickListener, ZoomPanController.CompareHost {
 
     private static final String TAG = "StyleEditorPage";
 
@@ -224,6 +225,11 @@ public class StyleEditorPage extends StatefulView<Activity> implements RequireCo
 
     // view
     private transient AppCompatImageView mImageView;
+    /**
+     * Pinch-zoom/pan/double-tap/hold-to-compare controller of the preview
+     * image view, transient only (never part of the navigator snapshot)
+     */
+    private transient ZoomPanController mZoomPanController;
     private transient ProgressBar mProgressRender;
     private transient LinearLayout mContainerStyle;
     private transient View mContainerPager;
@@ -280,6 +286,9 @@ public class StyleEditorPage extends StatefulView<Activity> implements RequireCo
         mSessionSourceFiles = new ArrayList<>();
     }
 
+    // ClickableViewAccessibility is suppressed because the zoom controller
+    // calls performClick when a tap is handled
+    @SuppressLint("ClickableViewAccessibility")
     @Override
     protected View createView(Activity activity, ViewGroup container) {
         View rootView = activity.getLayoutInflater().inflate(R.layout.page_style_editor, container, false);
@@ -291,6 +300,13 @@ public class StyleEditorPage extends StatefulView<Activity> implements RequireCo
             }
         });
         mImageView = rootView.findViewById(R.id.imageView);
+        // pinch-zoom/pan navigation with the hold-to-compare peek of the
+        // original preview, the controller switches the image view to the
+        // MATRIX scale type and computes the fit itself
+        mZoomPanController = new ZoomPanController(mImageView);
+        mZoomPanController.setCompareHost(this);
+        mImageView.setOnTouchListener((v, event) -> mZoomPanController.onTouch(event));
+        mImageView.setContentDescription(activity.getString(R.string.editor_hold_to_compare));
         mProgressRender = rootView.findViewById(R.id.progress_render);
         mContainerStyle = rootView.findViewById(R.id.container_style);
         buildStyleTiles(activity);
@@ -372,6 +388,12 @@ public class StyleEditorPage extends StatefulView<Activity> implements RequireCo
         mProgressBar = null;
         mTextProgress = null;
         mProgressRender = null;
+        if (mZoomPanController != null) {
+            // close a pending compare display before any bitmap is recycled
+            mZoomPanController.endCompare();
+            mZoomPanController.detach();
+            mZoomPanController = null;
+        }
         recyclePreviewCache();
         if (mLastShareFile != null) {
             mLastShareFile.delete();
@@ -423,6 +445,26 @@ public class StyleEditorPage extends StatefulView<Activity> implements RequireCo
             saveImages();
         } else if (id == R.id.button_share) {
             shareImage();
+        }
+    }
+
+    @Override
+    public void onCompareStart() {
+        // hold-to-compare peek: swap the un-stylized original preview in,
+        // the controller derives the display matrix from its own fit while
+        // preserving the current zoom
+        PreviewCache previewCache = mPreviewCache;
+        if (mZoomPanController != null && previewCache != null) {
+            mZoomPanController.startCompare(previewCache.mOriginalPreview);
+        }
+    }
+
+    @Override
+    public void onCompareEnd() {
+        // the peek reverts to the styled preview, guarded (a no-op when the
+        // compare was already ended internally)
+        if (mZoomPanController != null) {
+            mZoomPanController.endCompare();
         }
     }
 
@@ -790,6 +832,11 @@ public class StyleEditorPage extends StatefulView<Activity> implements RequireCo
                         recyclePreviewCache(previewCache);
                         return;
                     }
+                    if (mZoomPanController != null) {
+                        // the replaced preview may be the compare display
+                        // source, close the compare before recycling it
+                        mZoomPanController.endCompare();
+                    }
                     recyclePreviewCache();
                     mPreviewCache = previewCache;
                     recordPreviewSize(currentStateEdit, previewCache);
@@ -853,8 +900,11 @@ public class StyleEditorPage extends StatefulView<Activity> implements RequireCo
         Bitmap bitmapToShow = previewCache.mTheme != THEME_NONE
                 && previewCache.mStyledPreview != null
                 ? previewCache.mStyledPreview : previewCache.mOriginalPreview;
-        mImageView.setImageBitmap(bitmapToShow);
-        mImageView.invalidate();
+        if (mZoomPanController != null) {
+            // the controller owns the display swap (fit/zoom matrix), a
+            // same-size re-render keeps the zoom state
+            mZoomPanController.onNewBitmap(bitmapToShow);
+        }
     }
 
     private void recordPreviewSize(ImageEditState imageEditState, PreviewCache previewCache) {

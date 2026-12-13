@@ -123,4 +123,5 @@
     <string name="photo_restore_upscaling_progress">正在放大…可能需要一些时间</string>
     <string name="photo_restore_full_res_upscale_progress">正在以全分辨率放大…</string>
     <string name="photo_restore_error_upscale_failed">放大失败</string>
+    <string name="editor_hold_to_compare">长按查看原图</string>
 </resources>

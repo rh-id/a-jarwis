@@ -5,6 +5,8 @@ import android.graphics.Canvas;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
 import android.view.View;
@@ -24,6 +26,15 @@ import m.co.rh.id.a_jarwis.ml_engine.model.EditorStroke;
  * width follows the brush size scaled through the matrix so the drawn stroke
  * tracks the image zoom.
  * <p>
+ * Two-finger navigation: when a second pointer joins an in-progress stroke,
+ * the stroke is cancelled (never committed — committing would fire the
+ * debounced auto-detect) and the whole touch stream is forwarded to the
+ * editor page's zoom controller (two fingers navigate, one finger draws).
+ * A stationary single-finger press longer than
+ * {@link #COMPARE_HOLD_DELAY_MS} becomes the hold-to-compare gesture
+ * (the in-progress stroke is cancelled the same way and the page peeks the
+ * original image until the finger lifts).
+ * <p>
  * The view itself is transient (a plain field of the editor page), the
  * committed strokes live in the serializable page state: the page pushes them
  * back with {@link #setStrokes(List)} on every rebuild.
@@ -36,6 +47,32 @@ public class BrushOverlayView extends View {
      */
     public interface OnStrokeCommittedListener {
         void onStrokeCommitted();
+    }
+
+    /**
+     * Listener receiving the touch stream after a second pointer joined a
+     * single-finger stroke: the editor page forwards it to its zoom
+     * controller so two fingers navigate the display while one finger draws
+     */
+    public interface OnNavigationForwardListener {
+        /**
+         * @return true when the forwarded event was consumed
+         */
+        boolean onForwardTouchEvent(MotionEvent event);
+    }
+
+    /**
+     * Listener notified when a stationary single-finger press became the
+     * hold-to-compare gesture (the press survived the hold delay without
+     * moving beyond the touch slop and without a second pointer joining),
+     * the page peeks the original image until
+     * {@link #onCompareHoldEnd()} — the events stay consumed by this view
+     * meanwhile
+     */
+    public interface OnCompareHoldListener {
+        void onCompareHoldStart();
+
+        void onCompareHoldEnd();
     }
 
     /**
@@ -54,7 +91,14 @@ public class BrushOverlayView extends View {
      * paint cap renders it as a dot (a moveTo-only path draws nothing)
      */
     private static final float TAP_DOT_SEGMENT = 0.5f;
+    /**
+     * Press duration that turns a stationary single-finger press into the
+     * hold-to-compare gesture
+     */
+    private static final long COMPARE_HOLD_DELAY_MS = 300;
 
+    private final Handler mHandler = new Handler(Looper.getMainLooper());
+    private final Runnable mCompareHoldRunnable = this::fireCompareHold;
     private final Paint mStrokePaint;
     private final Matrix mMatrix = new Matrix();
     private final Matrix mInverseMatrix = new Matrix();
@@ -71,6 +115,8 @@ public class BrushOverlayView extends View {
     private List<EditorStroke> mStrokes;
     private EditorStroke mCurrentStroke;
     private OnStrokeCommittedListener mOnStrokeCommittedListener;
+    private OnNavigationForwardListener mOnNavigationForwardListener;
+    private OnCompareHoldListener mOnCompareHoldListener;
     private int mBrushSize = EditorStroke.BRUSH_SIZE_DEFAULT;
     /**
      * true while a detected mask overlay is displayed over the image: the
@@ -84,7 +130,30 @@ public class BrushOverlayView extends View {
      * below it does not add a point (jitter filter)
      */
     private float mNormalizedTouchSlop;
+    /**
+     * View-space touch slop of the hold-to-compare gesture, a press moving
+     * beyond it cancels the pending hold
+     */
+    private float mViewTouchSlop;
     private float mStrokeWidth;
+    /**
+     * true while the hold-to-compare delay is pending (the press has not
+     * moved beyond the slop and lifted yet)
+     */
+    private boolean mCompareHoldPending;
+    /**
+     * true while the hold-to-compare peek is active (fired, waiting for the
+     * finger lift), no stroke drawing happens meanwhile
+     */
+    private boolean mCompareHoldActive;
+    /**
+     * true while a second pointer turned the gesture into a navigation:
+     * every event is forwarded to the zoom controller until the gesture
+     * ends, no stroke drawing happens meanwhile
+     */
+    private boolean mIsForwardingNavigation;
+    private float mDownX;
+    private float mDownY;
 
     public BrushOverlayView(Context context) {
         super(context);
@@ -111,10 +180,19 @@ public class BrushOverlayView extends View {
         // view-space value until setMatrix converts it into the normalized
         // image space, touches are ignored while the matrix is not pushed
         mNormalizedTouchSlop = 0f;
+        mViewTouchSlop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
     }
 
     public void setOnStrokeCommittedListener(OnStrokeCommittedListener listener) {
         mOnStrokeCommittedListener = listener;
+    }
+
+    public void setOnNavigationForwardListener(OnNavigationForwardListener listener) {
+        mOnNavigationForwardListener = listener;
+    }
+
+    public void setOnCompareHoldListener(OnCompareHoldListener listener) {
+        mOnCompareHoldListener = listener;
     }
 
     /**
@@ -202,30 +280,124 @@ public class BrushOverlayView extends View {
     }
 
     @Override
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        // cancel pending hold callbacks, the page may already be disposed
+        // while the view tree keeps this view's handler messages alive
+        cancelCompareHold();
+        mCompareHoldActive = false;
+        mIsForwardingNavigation = false;
+    }
+
+    @Override
     public boolean onTouchEvent(MotionEvent event) {
         if (mMatrix.isIdentity()) {
             // the image matrix is not pushed yet, the stroke would be mapped
             // through a wrong transform
             return false;
         }
-        switch (event.getActionMasked()) {
+        final int actionMasked = event.getActionMasked();
+        if (mIsForwardingNavigation) {
+            // two-finger navigation stream: forward every event to the zoom
+            // controller until the gesture ends, no drawing happens meanwhile
+            if (mOnNavigationForwardListener != null) {
+                mOnNavigationForwardListener.onForwardTouchEvent(event);
+            }
+            if (actionMasked == MotionEvent.ACTION_UP
+                    || actionMasked == MotionEvent.ACTION_CANCEL) {
+                mIsForwardingNavigation = false;
+            }
+            return true;
+        }
+        switch (actionMasked) {
             case MotionEvent.ACTION_DOWN:
+                mDownX = event.getX();
+                mDownY = event.getY();
+                startCompareHold();
                 startStroke(event.getX(), event.getY());
                 return true;
             case MotionEvent.ACTION_MOVE:
+                if (mCompareHoldPending && movedBeyondSlop(event)) {
+                    cancelCompareHold();
+                }
+                if (mCompareHoldActive) {
+                    // the hold-to-compare peek is active, the drawing stays
+                    // paused until the finger lifts
+                    return true;
+                }
                 appendPoint(event.getX(), event.getY());
                 return true;
+            case MotionEvent.ACTION_POINTER_DOWN:
+                // a second finger joined: the in-progress stroke is cancelled
+                // (never committed — committing would fire the debounced
+                // auto-detect) and the stream becomes a navigation gesture
+                cancelCompareHold();
+                mCompareHoldActive = false;
+                clearCurrentStroke();
+                mIsForwardingNavigation = true;
+                if (mOnNavigationForwardListener != null) {
+                    mOnNavigationForwardListener.onForwardTouchEvent(event);
+                }
+                return true;
             case MotionEvent.ACTION_UP:
+                cancelCompareHold();
+                if (mCompareHoldActive) {
+                    // the hold-to-compare peek ends with the finger lift
+                    mCompareHoldActive = false;
+                    if (mOnCompareHoldListener != null) {
+                        mOnCompareHoldListener.onCompareHoldEnd();
+                    }
+                    return true;
+                }
                 appendPoint(event.getX(), event.getY());
                 commitStroke();
                 return true;
             case MotionEvent.ACTION_CANCEL:
                 // a cancelled gesture (e.g. a parent intercepted the touch)
                 // discards the in-progress stroke
+                cancelCompareHold();
+                if (mCompareHoldActive) {
+                    mCompareHoldActive = false;
+                    if (mOnCompareHoldListener != null) {
+                        mOnCompareHoldListener.onCompareHoldEnd();
+                    }
+                    return true;
+                }
                 clearCurrentStroke();
                 return true;
             default:
                 return super.onTouchEvent(event);
+        }
+    }
+
+    private boolean movedBeyondSlop(MotionEvent event) {
+        float dx = event.getX() - mDownX;
+        float dy = event.getY() - mDownY;
+        return dx * dx + dy * dy > mViewTouchSlop * mViewTouchSlop;
+    }
+
+    private void startCompareHold() {
+        mCompareHoldPending = true;
+        mHandler.postDelayed(mCompareHoldRunnable, COMPARE_HOLD_DELAY_MS);
+    }
+
+    private void cancelCompareHold() {
+        mCompareHoldPending = false;
+        mHandler.removeCallbacks(mCompareHoldRunnable);
+    }
+
+    /**
+     * The stationary press became the hold-to-compare gesture: the
+     * in-progress stroke is cancelled the same way the gesture cancel does
+     * (never committed — committing would fire the debounced auto-detect)
+     * and the page peeks the original image until the finger lifts
+     */
+    private void fireCompareHold() {
+        mCompareHoldPending = false;
+        mCompareHoldActive = true;
+        clearCurrentStroke();
+        if (mOnCompareHoldListener != null) {
+            mOnCompareHoldListener.onCompareHoldStart();
         }
     }
 

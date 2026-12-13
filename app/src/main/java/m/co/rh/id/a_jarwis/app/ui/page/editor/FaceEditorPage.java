@@ -8,7 +8,6 @@ import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.net.Uri;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ProgressBar;
@@ -44,6 +43,7 @@ import m.co.rh.id.a_jarwis.base.provider.component.helper.FileHelper;
 import m.co.rh.id.a_jarwis.base.provider.component.helper.ImageHelper;
 import m.co.rh.id.a_jarwis.base.provider.component.helper.MediaHelper;
 import m.co.rh.id.a_jarwis.base.rx.RxDisposer;
+import m.co.rh.id.a_jarwis.base.ui.component.ZoomPanController;
 import m.co.rh.id.a_jarwis.base.util.UiUtils;
 import m.co.rh.id.a_jarwis.ml_engine.model.BlurConfig;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.FaceEngine;
@@ -64,7 +64,7 @@ import m.co.rh.id.aprovider.Provider;
  * tapping a face toggles its blur. The save/share composites the blur at the
  * full resolution before writing the result to the gallery/temp file.
  */
-public class FaceEditorPage extends StatefulView<Activity> implements RequireComponent<Provider>, NavOnBackPressed<Activity>, View.OnClickListener, View.OnTouchListener {
+public class FaceEditorPage extends StatefulView<Activity> implements RequireComponent<Provider>, NavOnBackPressed<Activity>, View.OnClickListener, ZoomPanController.CompareHost {
 
     private static final String TAG = "FaceEditorPage";
 
@@ -236,6 +236,14 @@ public class FaceEditorPage extends StatefulView<Activity> implements RequireCom
 
     // view
     private transient AppCompatImageView mImageView;
+    /**
+     * Pinch-zoom/pan/double-tap/hold-to-compare controller of the preview
+     * image view, transient only (never part of the navigator snapshot).
+     * The confirmed tap drives the face toggle (the controller calls
+     * performClick), the hold-to-compare peek shows the un-composited
+     * preview
+     */
+    private transient ZoomPanController mZoomPanController;
     private transient View mContainerPager;
     private transient AppCompatTextView mTextImagePager;
     private transient AppCompatImageButton mButtonPrevImage;
@@ -296,8 +304,8 @@ public class FaceEditorPage extends StatefulView<Activity> implements RequireCom
         mSessionSourceFiles = new ArrayList<>();
     }
 
-    // ClickableViewAccessibility is suppressed because onTouch calls performClick
-    // when the tap is handled
+    // ClickableViewAccessibility is suppressed because the zoom controller
+    // calls performClick when the tap is handled
     @SuppressLint("ClickableViewAccessibility")
     @Override
     protected View createView(Activity activity, ViewGroup container) {
@@ -310,7 +318,15 @@ public class FaceEditorPage extends StatefulView<Activity> implements RequireCom
             }
         });
         mImageView = rootView.findViewById(R.id.imageView);
-        mImageView.setOnTouchListener(this);
+        // pinch-zoom/pan navigation with the hold-to-compare peek of the
+        // un-composited preview, the controller switches the image view to
+        // the MATRIX scale type and computes the fit itself. The confirmed
+        // tap maps through the inverted image matrix (works at any zoom)
+        mZoomPanController = new ZoomPanController(mImageView);
+        mZoomPanController.setCompareHost(this);
+        mZoomPanController.setTapListener((viewX, viewY) -> toggleFaceAt(viewX, viewY));
+        mImageView.setOnTouchListener((v, event) -> mZoomPanController.onTouch(event));
+        mImageView.setContentDescription(activity.getString(R.string.editor_hold_to_compare));
         mContainerPager = rootView.findViewById(R.id.container_pager);
         mTextImagePager = rootView.findViewById(R.id.text_image_pager);
         mButtonPrevImage = rootView.findViewById(R.id.button_prev_image);
@@ -430,6 +446,12 @@ public class FaceEditorPage extends StatefulView<Activity> implements RequireCom
         }
         mProgressBar = null;
         mTextProgress = null;
+        if (mZoomPanController != null) {
+            // close a pending compare display before any bitmap is recycled
+            mZoomPanController.endCompare();
+            mZoomPanController.detach();
+            mZoomPanController = null;
+        }
         recyclePreviewCache();
         if (mDisplayBitmap != null) {
             mDisplayBitmap.recycle();
@@ -504,21 +526,24 @@ public class FaceEditorPage extends StatefulView<Activity> implements RequireCom
     }
 
     @Override
-    public boolean onTouch(View view, MotionEvent motionEvent) {
-        if (view.getId() == R.id.imageView) {
-            int action = motionEvent.getAction();
-            if (action == MotionEvent.ACTION_DOWN) {
-                // claiming the down makes the view the touch target
-                // so the following up event is delivered back to it
-                return true;
-            }
-            if (action == MotionEvent.ACTION_UP) {
-                toggleFaceAt(motionEvent.getX(), motionEvent.getY());
-                view.performClick();
-                return true;
-            }
+    public void onCompareStart() {
+        // hold-to-compare peek: swap the un-composited preview in (the same
+        // dimensions as the composited display bitmap), the controller
+        // derives the display matrix from its own fit while preserving the
+        // current zoom
+        PreviewCache previewCache = mPreviewCache;
+        if (mZoomPanController != null && previewCache != null) {
+            mZoomPanController.startCompare(previewCache.mPreview);
         }
-        return false;
+    }
+
+    @Override
+    public void onCompareEnd() {
+        // the peek reverts to the composited preview, guarded (a no-op when
+        // the compare was already ended internally)
+        if (mZoomPanController != null) {
+            mZoomPanController.endCompare();
+        }
     }
 
     @Override
@@ -743,6 +768,11 @@ public class FaceEditorPage extends StatefulView<Activity> implements RequireCom
             mSessionSourceFiles.add(detectedImage.mSourceFile);
         }
         if (detectedImage.mPreviewCache != null) {
+            // the replaced preview may be the compare display source, close
+            // the compare before recycling it
+            if (mZoomPanController != null) {
+                mZoomPanController.endCompare();
+            }
             recyclePreviewCache();
             mPreviewCache = detectedImage.mPreviewCache;
         }
@@ -774,6 +804,11 @@ public class FaceEditorPage extends StatefulView<Activity> implements RequireCom
                         // the user has switched to another image or config meanwhile
                         recyclePreviewCache(previewCache);
                         return;
+                    }
+                    if (mZoomPanController != null) {
+                        // the replaced preview may be the compare display
+                        // source, close the compare before recycling it
+                        mZoomPanController.endCompare();
                     }
                     recyclePreviewCache();
                     mPreviewCache = previewCache;
@@ -870,8 +905,12 @@ public class FaceEditorPage extends StatefulView<Activity> implements RequireCom
             mDisplayBitmap.recycle();
         }
         mDisplayBitmap = displayBitmap;
-        mImageView.setImageBitmap(displayBitmap);
-        mImageView.invalidate();
+        if (mZoomPanController != null) {
+            // the controller owns the display swap (fit/zoom matrix), a
+            // same-size re-render keeps the zoom state so the face toggles
+            // work at any zoom
+            mZoomPanController.onNewBitmap(displayBitmap);
+        }
         updateNoFaceNote(editorState);
     }
 

@@ -7,6 +7,7 @@ import android.graphics.Matrix;
 import android.net.Uri;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ImageView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
@@ -41,6 +42,7 @@ import m.co.rh.id.a_jarwis.base.provider.component.helper.FileHelper;
 import m.co.rh.id.a_jarwis.base.provider.component.helper.ImageHelper;
 import m.co.rh.id.a_jarwis.base.provider.component.helper.MediaHelper;
 import m.co.rh.id.a_jarwis.base.rx.RxDisposer;
+import m.co.rh.id.a_jarwis.base.ui.component.ZoomPanController;
 import m.co.rh.id.a_jarwis.base.util.UiUtils;
 import m.co.rh.id.a_jarwis.ml_engine.model.EditorStroke;
 import m.co.rh.id.a_jarwis.ml_engine.model.StrokeBatch;
@@ -84,7 +86,7 @@ import m.co.rh.id.aprovider.Provider;
  * detect after an erase lazily reloads SAM, where any reload OOM is caught
  * and surfaced (toast + self-heal) instead of killing the process.
  */
-public class MagicEraserEditorPage extends StatefulView<Activity> implements RequireComponent<Provider>, NavOnBackPressed<Activity>, View.OnClickListener {
+public class MagicEraserEditorPage extends StatefulView<Activity> implements RequireComponent<Provider>, NavOnBackPressed<Activity>, View.OnClickListener, ZoomPanController.CompareHost {
 
     private static final String TAG = "MagicEraserEditorPage";
 
@@ -228,6 +230,14 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
     private transient AppCompatImageView mImageView;
     private transient AppCompatImageView mMaskOverlayView;
     private transient BrushOverlayView mBrushOverlayView;
+    /**
+     * Pinch-zoom/pan/double-tap/hold-to-compare controller of the preview
+     * image view, transient only (never part of the navigator snapshot).
+     * The brush overlay consumes the single-finger touches (drawing), so
+     * the controller only receives the two-finger streams the overlay
+     * forwards and the hold-to-compare is detected by the overlay itself
+     */
+    private transient ZoomPanController mZoomPanController;
     private transient Slider mSliderBrushSize;
     private transient AppCompatTextView mTextNoObject;
     private transient View mButtonUndo;
@@ -327,6 +337,32 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
         mMaskOverlayView = rootView.findViewById(R.id.mask_overlay);
         mBrushOverlayView = rootView.findViewById(R.id.brush_overlay);
         mBrushOverlayView.setOnStrokeCommittedListener(this::onStrokeCommitted);
+        // pinch-zoom/pan navigation: the brush overlay is the topmost touch
+        // target and consumes the single-finger drawing, so the controller
+        // only receives the two-finger streams the overlay forwards
+        // (two fingers navigate, one finger draws) and the hold-to-compare
+        // long-press is detected by the overlay itself
+        mZoomPanController = new ZoomPanController(mImageView);
+        mZoomPanController.setCompareHost(this);
+        mZoomPanController.setOnMatrixChangeListener(matrix -> syncOverlayMatrix());
+        mBrushOverlayView.setOnNavigationForwardListener(
+                event -> mZoomPanController.onTouch(event));
+        mBrushOverlayView.setOnCompareHoldListener(
+                new BrushOverlayView.OnCompareHoldListener() {
+                    @Override
+                    public void onCompareHoldStart() {
+                        onCompareHoldStarted();
+                    }
+
+                    @Override
+                    public void onCompareHoldEnd() {
+                        onCompareEnd();
+                    }
+                });
+        // the mask overlay mirrors the image view transform (the mask
+        // bitmap is preview-sized, the same matrix aligns it)
+        mMaskOverlayView.setScaleType(ImageView.ScaleType.MATRIX);
+        mImageView.setContentDescription(activity.getString(R.string.editor_hold_to_compare));
         // the overlay maps the touches through the image view matrix, resync
         // it whenever the image view lays out (initial layout, size changes)
         mImageView.addOnLayoutChangeListener((v, left, top, right, bottom,
@@ -420,6 +456,12 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
         // registerSessionSourceFile), so nothing created from here on can
         // outlive the session cleanup below
         mIsDisposed = true;
+        if (mZoomPanController != null) {
+            // close a pending compare display before any bitmap is recycled
+            mZoomPanController.endCompare();
+            mZoomPanController.detach();
+            mZoomPanController = null;
+        }
         if (mProgressDialog != null) {
             mProgressDialog.dispose();
             mProgressDialog = null;
@@ -553,6 +595,54 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
     }
 
     @Override
+    public void onCompareStart() {
+        // hold-to-compare peek (the brush overlay already cancelled its
+        // in-progress stroke): hide the mask tint and the committed strokes
+        // so the clean preview is visible, the compare source is the same
+        // mPreviewBase the controller already displays — the peek effect
+        // comes from the hidden overlays, the display matrix is unchanged
+        if (mMaskOverlayView != null) {
+            mMaskOverlayView.setVisibility(View.GONE);
+        }
+        if (mBrushOverlayView != null) {
+            mBrushOverlayView.setMaskDisplayed(true);
+        }
+        if (mZoomPanController != null) {
+            mZoomPanController.startCompare(mPreviewBase);
+        }
+    }
+
+    @Override
+    public void onCompareEnd() {
+        // the peek ends: restore the mask tint visibility (and the stroke
+        // hiding state it drives), guarded (a no-op when the compare was
+        // already ended internally)
+        if (mZoomPanController != null) {
+            mZoomPanController.endCompare();
+        }
+        if (mMaskOverlayView != null) {
+            mMaskOverlayView.setVisibility(
+                    mMaskBitmap != null ? View.VISIBLE : View.GONE);
+        }
+        if (mBrushOverlayView != null) {
+            mBrushOverlayView.setMaskDisplayed(mMaskBitmap != null);
+        }
+    }
+
+    /**
+     * The brush overlay long-press hold-to-compare started, routed through
+     * the same compare host the controller-driven hold uses (skipped while
+     * a pipeline runs behind the busy-guard dialog)
+     */
+    private void onCompareHoldStarted() {
+        if (mZoomPanController == null || mProgressDialog == null
+                || mProgressDialog.isWorking()) {
+            return;
+        }
+        onCompareStart();
+    }
+
+    @Override
     public NavBackPressResult onBackPressed(View currentView, Activity activity, INavigator navigator) {
         return handleBack();
     }
@@ -602,6 +692,11 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
                         return;
                     }
                     if (mPreviewBase != null && mPreviewBase != preview) {
+                        // the replaced preview may be the compare display
+                        // source, close the compare before recycling it
+                        if (mZoomPanController != null) {
+                            mZoomPanController.endCompare();
+                        }
                         mPreviewBase.recycle();
                     }
                     mPreviewBase = preview;
@@ -615,10 +710,13 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
      * background threads.
      */
     private void showResult(Bitmap result) {
-        mImageView.setImageBitmap(result);
-        mImageView.invalidate();
-        // the fitCenter matrix is computed during the next layout/draw pass,
-        // resync the stroke overlay after it
+        if (mZoomPanController != null) {
+            // the controller owns the display swap (fit/zoom matrix), a
+            // same-size re-render keeps the zoom state
+            mZoomPanController.onNewBitmap(result);
+        }
+        // the fit matrix may have just changed (a new image), resync the
+        // stroke overlay after the next layout/draw pass
         mImageView.post(this::syncOverlayMatrix);
     }
 
@@ -639,6 +737,12 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
         Matrix matrix = new Matrix(mImageView.getImageMatrix());
         matrix.preScale(mPreviewBase.getWidth(), mPreviewBase.getHeight());
         mBrushOverlayView.setMatrix(matrix);
+        // mirror the raw image transform to the mask overlay: its bitmap is
+        // preview-sized, the same matrix aligns it over the image view
+        if (mMaskOverlayView != null) {
+            mMaskOverlayView.setImageMatrix(
+                    new Matrix(mImageView.getImageMatrix()));
+        }
     }
 
     /**
@@ -1241,9 +1345,13 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
         editorState.mCurrentStrokes.removeAll(eraseResult.mStrokes);
         editorState.mHasUnsavedChanges = true;
         // the erased preview becomes the new preview base, the replaced
-        // bitmap is released
+        // bitmap is released (the compare display may still show it, the
+        // compare is closed before the recycle)
         if (eraseResult.mResult != null) {
             if (mPreviewBase != null && mPreviewBase != eraseResult.mResult) {
+                if (mZoomPanController != null) {
+                    mZoomPanController.endCompare();
+                }
                 mPreviewBase.recycle();
             }
             mPreviewBase = eraseResult.mResult;
@@ -1371,6 +1479,11 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
                         return;
                     }
                     if (mPreviewBase != null && mPreviewBase != restored) {
+                        // the replaced preview may be the compare display
+                        // source, close the compare before recycling it
+                        if (mZoomPanController != null) {
+                            mZoomPanController.endCompare();
+                        }
                         mPreviewBase.recycle();
                     }
                     mPreviewBase = restored;

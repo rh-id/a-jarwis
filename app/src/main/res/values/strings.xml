@@ -127,4 +127,5 @@
     <string name="photo_restore_upscaling_progress">Upscaling… this can take a while</string>
     <string name="photo_restore_full_res_upscale_progress">Upscaling at full resolution…</string>
     <string name="photo_restore_error_upscale_failed">Upscaling failed</string>
+    <string name="editor_hold_to_compare">Hold to see the original</string>
 </resources>

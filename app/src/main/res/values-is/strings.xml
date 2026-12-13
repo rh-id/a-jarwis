@@ -123,4 +123,5 @@
     <string name="photo_restore_upscaling_progress">Stækkun… þetta getur tekið tíma</string>
     <string name="photo_restore_full_res_upscale_progress">Stækkun í fullri upplausn…</string>
     <string name="photo_restore_error_upscale_failed">Stækkun mistókst</string>
+    <string name="editor_hold_to_compare">Haltu inni til að sjá frumritið</string>
 </resources>

@@ -123,4 +123,5 @@
     <string name="photo_restore_upscaling_progress">Oppskalering… dette kan ta tid</string>
     <string name="photo_restore_full_res_upscale_progress">Oppskalering i full oppløysing…</string>
     <string name="photo_restore_error_upscale_failed">Klarte ikkje oppskalere</string>
+    <string name="editor_hold_to_compare">Hald inne for å sjå originalen</string>
 </resources>

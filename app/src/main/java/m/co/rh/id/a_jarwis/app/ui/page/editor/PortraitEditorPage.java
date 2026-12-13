@@ -37,6 +37,7 @@ import m.co.rh.id.a_jarwis.base.provider.component.helper.FileHelper;
 import m.co.rh.id.a_jarwis.base.provider.component.helper.ImageHelper;
 import m.co.rh.id.a_jarwis.base.provider.component.helper.MediaHelper;
 import m.co.rh.id.a_jarwis.base.rx.RxDisposer;
+import m.co.rh.id.a_jarwis.base.ui.component.ZoomPanController;
 import m.co.rh.id.a_jarwis.base.util.UiUtils;
 import m.co.rh.id.a_jarwis.ml_engine.model.BlurConfig;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.PersonSegEngine;
@@ -60,7 +61,7 @@ import m.co.rh.id.aprovider.Provider;
  * The preview composites run at a downscaled preview resolution, the save/share
  * re-segments at the full resolution before writing the result.
  */
-public class PortraitEditorPage extends StatefulView<Activity> implements RequireComponent<Provider>, NavOnBackPressed<Activity>, View.OnClickListener {
+public class PortraitEditorPage extends StatefulView<Activity> implements RequireComponent<Provider>, NavOnBackPressed<Activity>, View.OnClickListener, ZoomPanController.CompareHost {
 
     private static final String TAG = "PortraitEditorPage";
 
@@ -158,6 +159,13 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         private final int mMode;
         private final int mStrength;
         private final Bitmap mResult;
+        /**
+         * The un-composited base preview this result was built from, the
+         * hold-to-compare source, null when no base preview exists (a
+         * no-person image displays the original preview itself). The
+         * ownership moves to the page compare cache on acceptance.
+         */
+        private Bitmap mBasePreview;
 
         private ResultCache(int imageIndex, int mode, int strength, Bitmap result) {
             mImageIndex = imageIndex;
@@ -221,6 +229,11 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
 
     // view
     private transient AppCompatImageView mImageView;
+    /**
+     * Pinch-zoom/pan/double-tap/hold-to-compare controller of the preview
+     * image view, transient only (never part of the navigator snapshot)
+     */
+    private transient ZoomPanController mZoomPanController;
     private transient View mContainerPager;
     private transient AppCompatTextView mTextImagePager;
     private transient AppCompatImageButton mButtonPrevImage;
@@ -242,6 +255,13 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
      * may be the ResultCache bitmap or the raw preview of a no-person image
      */
     private transient Bitmap mDisplayBitmap;
+    /**
+     * Transient compare cache: the un-composited base preview of the
+     * currently displayed result, the hold-to-compare source (null on a
+     * no-person image, nothing was composited away). Recycled when replaced
+     * (guarded by the compare end) and on dispose, never serialized.
+     */
+    private transient Bitmap mComparePreview;
     private transient boolean mIsSegmenting;
     private transient int mSegmentationProgressCount;
     private transient ArrayList<SaveResult> mSaveResults;
@@ -280,6 +300,9 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         mSessionSourceFiles = new ArrayList<>();
     }
 
+    // ClickableViewAccessibility is suppressed because the zoom controller
+    // calls performClick when a tap is handled
+    @SuppressLint("ClickableViewAccessibility")
     @Override
     protected View createView(Activity activity, ViewGroup container) {
         View rootView = activity.getLayoutInflater().inflate(R.layout.page_portrait_editor, container, false);
@@ -294,6 +317,13 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
             }
         });
         mImageView = rootView.findViewById(R.id.imageView);
+        // pinch-zoom/pan navigation with the hold-to-compare peek of the
+        // original preview, the controller switches the image view to the
+        // MATRIX scale type and computes the fit itself
+        mZoomPanController = new ZoomPanController(mImageView);
+        mZoomPanController.setCompareHost(this);
+        mImageView.setOnTouchListener((v, event) -> mZoomPanController.onTouch(event));
+        mImageView.setContentDescription(activity.getString(R.string.editor_hold_to_compare));
         mContainerPager = rootView.findViewById(R.id.container_pager);
         mTextImagePager = rootView.findViewById(R.id.text_image_pager);
         mButtonPrevImage = rootView.findViewById(R.id.button_prev_image);
@@ -400,6 +430,12 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
     @Override
     public void dispose(Activity activity) {
         super.dispose(activity);
+        if (mZoomPanController != null) {
+            // close a pending compare display before any bitmap is recycled
+            mZoomPanController.endCompare();
+            mZoomPanController.detach();
+            mZoomPanController = null;
+        }
         if (mProgressDialog != null) {
             mProgressDialog.dispose();
             mProgressDialog = null;
@@ -409,6 +445,7 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
             mResultCache.mResult.recycle();
         }
         mResultCache = null;
+        recycleComparePreview();
         if (mDisplayBitmap != null) {
             mDisplayBitmap.recycle();
             mDisplayBitmap = null;
@@ -463,6 +500,26 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
             saveImages();
         } else if (id == R.id.button_share) {
             shareImage();
+        }
+    }
+
+    @Override
+    public void onCompareStart() {
+        // hold-to-compare peek: swap the un-composited base preview in, the
+        // controller derives the display matrix from its own fit while
+        // preserving the current zoom (unavailable on a no-person image,
+        // nothing was composited away)
+        if (mZoomPanController != null && mComparePreview != null) {
+            mZoomPanController.startCompare(mComparePreview);
+        }
+    }
+
+    @Override
+    public void onCompareEnd() {
+        // the peek reverts to the composited result, guarded (a no-op when
+        // the compare was already ended internally)
+        if (mZoomPanController != null) {
+            mZoomPanController.endCompare();
         }
     }
 
@@ -665,11 +722,20 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
                         if (resultCache.mResult != null) {
                             resultCache.mResult.recycle();
                         }
+                        if (resultCache.mBasePreview != null) {
+                            // never delivered, recycle the compare source with it
+                            resultCache.mBasePreview.recycle();
+                        }
                         return;
                     }
+                    recycleComparePreview();
                     if (mResultCache != null && mResultCache.mResult != resultCache.mResult) {
                         mResultCache.mResult.recycle();
                     }
+                    // the ownership of the compare source moves from the
+                    // result cache to the page compare cache
+                    mComparePreview = resultCache.mBasePreview;
+                    resultCache.mBasePreview = null;
                     mResultCache = resultCache;
                     showResult(resultCache.mResult);
                     updateNoPersonNote(currentState);
@@ -685,6 +751,7 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
             throws IOException {
         Uri uri = Uri.parse(editorState.mUris.get(index));
         Bitmap preview = mImageHelper.decodeDownscaledBitmap(uri, PREVIEW_MAX_DIM);
+        Bitmap basePreview = null;
         Boolean hasPerson = editorState.mImageEditStates.get(index).getHasPerson();
         try {
             float previewScale = computePreviewScale(uri, preview);
@@ -700,10 +767,16 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
                         ? mPersonSegEngine.removeBackground(preview, mask)
                         : mPersonSegEngine.blurBackground(preview, mask,
                         new BlurConfig(BlurConfig.SHAPE_ELLIPSE, strength), previewScale);
-                preview.recycle();
+                // the un-composited preview is kept as the hold-to-compare
+                // source, its ownership moves into the ResultCache (moved
+                // only after the composite succeeded, the catch below
+                // recycles it on any failure)
+                basePreview = preview;
                 preview = null;
             }
-            return new ResultCache(index, mode, strength, result);
+            ResultCache resultCache = new ResultCache(index, mode, strength, result);
+            resultCache.mBasePreview = basePreview;
+            return resultCache;
         } catch (Exception | OutOfMemoryError e) {
             if (preview != null) {
                 preview.recycle();
@@ -747,8 +820,26 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
             mDisplayBitmap.recycle();
         }
         mDisplayBitmap = result;
-        mImageView.setImageBitmap(result);
-        mImageView.invalidate();
+        if (mZoomPanController != null) {
+            // the controller owns the display swap (fit/zoom matrix), a
+            // same-size re-render keeps the zoom state
+            mZoomPanController.onNewBitmap(result);
+        }
+    }
+
+    /**
+     * Recycle the current compare source: the compare display is closed
+     * first (the source may be the displayed compare bitmap) then the
+     * bitmap is recycled
+     */
+    private void recycleComparePreview() {
+        if (mZoomPanController != null) {
+            mZoomPanController.endCompare();
+        }
+        if (mComparePreview != null) {
+            mComparePreview.recycle();
+            mComparePreview = null;
+        }
     }
 
     private void updateNoPersonNote(EditorState editorState) {

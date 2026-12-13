@@ -48,6 +48,7 @@ import m.co.rh.id.a_jarwis.base.provider.component.helper.FileHelper;
 import m.co.rh.id.a_jarwis.base.provider.component.helper.ImageHelper;
 import m.co.rh.id.a_jarwis.base.provider.component.helper.MediaHelper;
 import m.co.rh.id.a_jarwis.base.rx.RxDisposer;
+import m.co.rh.id.a_jarwis.base.ui.component.ZoomPanController;
 import m.co.rh.id.a_jarwis.base.util.UiUtils;
 import m.co.rh.id.a_jarwis.ml_engine.model.ProgressListener;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.PhotoRestoreEngine;
@@ -78,7 +79,7 @@ import m.co.rh.id.aprovider.Provider;
  * size because MLEngineInstance runs a 512-px synthetic warm-up at
  * processor creation (cold first-forward SEGV law).
  */
-public class PhotoRestoreEditorPage extends StatefulView<Activity> implements RequireComponent<Provider>, NavOnBackPressed<Activity>, View.OnClickListener {
+public class PhotoRestoreEditorPage extends StatefulView<Activity> implements RequireComponent<Provider>, NavOnBackPressed<Activity>, View.OnClickListener, ZoomPanController.CompareHost {
 
     private static final String TAG = "PhotoRestoreEditorPage";
 
@@ -314,6 +315,11 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
 
     // view
     private transient AppCompatImageView mImageView;
+    /**
+     * Pinch-zoom/pan/double-tap/hold-to-compare controller of the preview
+     * image view, transient only (never part of the navigator snapshot)
+     */
+    private transient ZoomPanController mZoomPanController;
     private transient MaterialButton mButtonToggleBeforeAfter;
     private transient MaterialButton mButtonUndo;
     private transient View mButtonDeblur;
@@ -335,6 +341,19 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
      * composed), the "restored" side of the toggle
      */
     private transient Bitmap mPreviewWorking;
+    /**
+     * The bitmap the zoom controller currently displays as its primary
+     * (working) image, the sync basis of {@link #showCurrent}
+     */
+    private transient Bitmap mControllerBitmap;
+    /**
+     * true while the displayed original preview comes from the deliberate
+     * before/after toggle (the preserved-zoom compare display is the
+     * legitimate state display, not a transient hold-to-compare peek) —
+     * the compare host must not revert it and the hold-to-compare gesture
+     * is suppressed meanwhile
+     */
+    private transient boolean mCompareIsToggle;
     private transient File mLastShareFile;
     /**
      * Session private cache files (deleted on dispose, age-purged leftovers)
@@ -368,6 +387,9 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
         mSessionFiles = Collections.synchronizedList(new ArrayList<>());
     }
 
+    // ClickableViewAccessibility is suppressed because the zoom controller
+    // calls performClick when a tap is handled
+    @SuppressLint("ClickableViewAccessibility")
     @Override
     protected View createView(Activity activity, ViewGroup container) {
         View rootView = activity.getLayoutInflater().inflate(R.layout.page_photo_restore_editor, container, false);
@@ -382,6 +404,13 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
             }
         });
         mImageView = rootView.findViewById(R.id.imageView);
+        // pinch-zoom/pan navigation with the hold-to-compare peek of the
+        // original preview, the controller switches the image view to the
+        // MATRIX scale type and computes the fit itself
+        mZoomPanController = new ZoomPanController(mImageView);
+        mZoomPanController.setCompareHost(this);
+        mImageView.setOnTouchListener((v, event) -> mZoomPanController.onTouch(event));
+        mImageView.setContentDescription(activity.getString(R.string.editor_hold_to_compare));
         mButtonToggleBeforeAfter = rootView.findViewById(R.id.button_toggle_before_after);
         mButtonToggleBeforeAfter.setOnClickListener(this);
         mButtonUndo = rootView.findViewById(R.id.button_undo);
@@ -464,6 +493,12 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
         // registerSessionFile), so nothing created from here on can outlive
         // the session cleanup below
         mIsDisposed = true;
+        if (mZoomPanController != null) {
+            // close a pending compare display before any bitmap is recycled
+            mZoomPanController.endCompare();
+            mZoomPanController.detach();
+            mZoomPanController = null;
+        }
         if (mProgressDialog != null) {
             mProgressDialog.dispose();
             mProgressDialog = null;
@@ -557,6 +592,27 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
     }
 
     @Override
+    public void onCompareStart() {
+        // hold-to-compare peek over the working image; suppressed when the
+        // toggle already displays the original (the peek would compare the
+        // original with itself and its release would revert the legitimate
+        // toggle display)
+        if (!mCompareIsToggle && mZoomPanController != null) {
+            mZoomPanController.startCompare(mPreviewOriginal);
+        }
+    }
+
+    @Override
+    public void onCompareEnd() {
+        // the hold-to-compare peek reverts to the working display; a
+        // deliberate toggle-to-original display stays until the user
+        // toggles back (showCurrent closes it through the same mechanism)
+        if (!mCompareIsToggle && mZoomPanController != null) {
+            mZoomPanController.endCompare();
+        }
+    }
+
+    @Override
     public NavBackPressResult onBackPressed(View currentView, Activity activity, INavigator navigator) {
         return handleBack();
     }
@@ -629,23 +685,46 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
     }
 
     /**
-     * Show the state's preview (the working image when toggled, else original)
+     * Sync the displayed preview with the editor state through the zoom
+     * controller's dims-aware swap: the original and the working previews
+     * have different dimensions, so the before/after toggle (and the
+     * hold-to-compare gesture, through the compare host) never uses a plain
+     * {@code setImageBitmap} — the swap preserves the zoom factor and keeps
+     * the viewport content stationary (see
+     * {@link ZoomPanController#startCompare(Bitmap)})
      */
     private void showCurrent(EditorState editorState) {
-        if (mImageView == null) {
+        if (mImageView == null || mZoomPanController == null) {
             return;
         }
-        Bitmap toShow = mPreviewOriginal;
-        if (editorState.mShowingDeblurred && mPreviewWorking != null) {
-            toShow = mPreviewWorking;
-        }
+        boolean showWorking = editorState.mShowingDeblurred && mPreviewWorking != null;
+        Bitmap toShow = showWorking ? mPreviewWorking : mPreviewOriginal;
         if (toShow == null) {
             // nothing loaded yet (the load pipeline is still running or
             // failed), the image view stays empty until a decode succeeds
             return;
         }
-        mImageView.setImageBitmap(toShow);
-        mImageView.invalidate();
+        if (toShow == mControllerBitmap) {
+            // the primary display already matches the state; a transient
+            // hold-to-compare peek (if any) self-reverts on release
+            return;
+        }
+        if (showWorking || mPreviewWorking == null) {
+            // the working image is new (a deblur/upscale/undo result) or
+            // the original is the permanent display (nothing applied yet /
+            // a save consumed the stack): the controller becomes the
+            // primary display owner, any active compare display is dropped
+            // and the zoom refits (new image content)
+            mCompareIsToggle = false;
+            mZoomPanController.onNewBitmap(toShow);
+        } else {
+            // the before/after toggle swaps the original preview in over
+            // the working display through the preserved-zoom compare
+            // mechanism (the hold-to-compare host shares this exact path)
+            mCompareIsToggle = true;
+            mZoomPanController.startCompare(toShow);
+        }
+        mControllerBitmap = toShow;
     }
 
     /**
@@ -740,6 +819,11 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
                     currentState.mPreviewHeight = loadResult.mPreview.getHeight();
                     if (mPreviewOriginal != null
                             && mPreviewOriginal != loadResult.mPreview) {
+                        // the replaced original may be the compare display
+                        // source, close the compare before recycling it
+                        if (mZoomPanController != null) {
+                            mZoomPanController.endCompare();
+                        }
                         mPreviewOriginal.recycle();
                     }
                     mPreviewOriginal = loadResult.mPreview;
@@ -854,6 +938,11 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
                         return;
                     }
                     if (mPreviewOriginal != null) {
+                        // the replaced original may be the compare display
+                        // source, close the compare before recycling it
+                        if (mZoomPanController != null) {
+                            mZoomPanController.endCompare();
+                        }
                         mPreviewOriginal.recycle();
                     }
                     mPreviewOriginal = result.mOriginal;
@@ -1010,6 +1099,12 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
                         return;
                     }
                     if (mPreviewWorking != null) {
+                        // the replaced working preview may be the compare
+                        // display source, close the compare before
+                        // recycling it
+                        if (mZoomPanController != null) {
+                            mZoomPanController.endCompare();
+                        }
                         mPreviewWorking.recycle();
                     }
                     mPreviewWorking = reverted;
@@ -1179,6 +1274,11 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
         editorState.mShowingDeblurred = true;
         editorState.mHasUnsavedChanges = true;
         if (mPreviewWorking != null) {
+            // the replaced working preview may be the compare display
+            // source, close the compare before recycling it
+            if (mZoomPanController != null) {
+                mZoomPanController.endCompare();
+            }
             mPreviewWorking.recycle();
         }
         mPreviewWorking = result.mDeblurredBitmap;
@@ -1362,6 +1462,11 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
         editorState.mShowingDeblurred = true;
         editorState.mHasUnsavedChanges = true;
         if (mPreviewWorking != null) {
+            // the replaced working preview may be the compare display
+            // source, close the compare before recycling it
+            if (mZoomPanController != null) {
+                mZoomPanController.endCompare();
+            }
             mPreviewWorking.recycle();
         }
         mPreviewWorking = result.mUpscaledBitmap;
@@ -1514,6 +1619,12 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
                         editorState.mShowingDeblurred = false;
                         editorState.mHasUnsavedChanges = false;
                         if (mPreviewWorking != null) {
+                            // the replaced working preview may be the
+                            // compare display source, close the compare
+                            // before recycling it
+                            if (mZoomPanController != null) {
+                                mZoomPanController.endCompare();
+                            }
                             mPreviewWorking.recycle();
                             mPreviewWorking = null;
                         }

@@ -123,4 +123,5 @@
     <string name="photo_restore_upscaling_progress">Engrondiment… quai po durar in toc</string>
     <string name="photo_restore_full_res_upscale_progress">Engrondiment en resoluziun cumplaina…</string>
     <string name="photo_restore_error_upscale_failed">Engrondir n\'è betg reussì</string>
+    <string name="editor_hold_to_compare">Tenir premì per vesair l\'original</string>
 </resources>

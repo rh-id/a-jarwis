@@ -123,4 +123,5 @@
     <string name="photo_restore_upscaling_progress">Agrandissement… cela peut prendre du temps</string>
     <string name="photo_restore_full_res_upscale_progress">Agrandissement en pleine résolution…</string>
     <string name="photo_restore_error_upscale_failed">Échec de l\'agrandissement</string>
+    <string name="editor_hold_to_compare">Maintenir pour voir l\'original</string>
 </resources>

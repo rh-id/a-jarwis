@@ -123,4 +123,5 @@
     <string name="photo_restore_upscaling_progress">Memperbesar… ini bisa memakan waktu</string>
     <string name="photo_restore_full_res_upscale_progress">Memperbesar resolusi penuh…</string>
     <string name="photo_restore_error_upscale_failed">Gagal memperbesar</string>
+    <string name="editor_hold_to_compare">Tahan untuk melihat asli</string>
 </resources>

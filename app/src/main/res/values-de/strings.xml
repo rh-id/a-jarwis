@@ -123,4 +123,5 @@
     <string name="photo_restore_upscaling_progress">Hochskalierung… dies kann eine Weile dauern</string>
     <string name="photo_restore_full_res_upscale_progress">Hochskalierung in voller Auflösung…</string>
     <string name="photo_restore_error_upscale_failed">Hochskalieren fehlgeschlagen</string>
+    <string name="editor_hold_to_compare">Zum Original gedrückt halten</string>
 </resources>
