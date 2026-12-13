@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Subject shadow toggle glyph (a block casting a soft ground shadow),
+     styled like the other editor toggle icons (tinted by the button
+     iconTint at draw time). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="@android:color/white"
+        android:pathData="M7,4h10v10h-10z" />
+    <path
+        android:fillColor="@android:color/white"
+        android:pathData="M3,17c0,1.66 1.34,3 3,3h12c1.66,0 3,-1.34 3,-3v-1L3,16v1z" />
+</vector>

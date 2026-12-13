@@ -124,4 +124,19 @@
     <string name="photo_restore_full_res_upscale_progress">Ingrandimento a piena risoluzione…</string>
     <string name="photo_restore_error_upscale_failed">Ingrandimento non riuscito</string>
     <string name="editor_hold_to_compare">Tieni premuto per vedere l\'originale</string>
+    <string name="background">Sfondo</string>
+    <string name="background_none">Nessuno</string>
+    <string name="background_white">Bianco</string>
+    <string name="background_red">Rosso</string>
+    <string name="background_blue">Blu</string>
+    <string name="background_black">Nero</string>
+    <string name="background_more_colors">Altro…</string>
+    <string name="background_gradient_custom">Sfumatura…</string>
+    <string name="background_photo">Foto</string>
+    <string name="background_shadow">Ombra</string>
+    <string name="color_hue">Tonalità</string>
+    <string name="color_saturation">Saturazione</string>
+    <string name="color_brightness">Luminosità</string>
+    <string name="color_top">Colore in alto</string>
+    <string name="color_bottom">Colore in basso</string>
 </resources>

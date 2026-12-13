@@ -2,19 +2,13 @@ package m.co.rh.id.a_jarwis.ml_engine.provider.component;
 
 import android.content.Context;
 import android.graphics.Bitmap;
-import android.graphics.Canvas;
-import android.graphics.Paint;
-import android.graphics.PorterDuff;
-import android.graphics.PorterDuffXfermode;
 
-import org.opencv.android.Utils;
-import org.opencv.core.Core;
 import org.opencv.core.Mat;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.io.IOException;
 import java.util.concurrent.ConcurrentHashMap;
 
+import m.co.rh.id.a_jarwis.ml_engine.model.BackgroundSpec;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.MLEngineInstance.ModelType;
 import m.co.rh.id.alogger.ILogger;
 import m.co.rh.id.aprovider.Provider;
@@ -48,7 +42,12 @@ import m.co.rh.id.aprovider.ProviderValue;
  * {@link #removeBackground(Object, Bitmap)} composites a bitmap through
  * the mask cached under the key and segments just in time on a cache
  * miss; the one-shot {@link #removeBackground(Bitmap)} is the uncached
- * full resolution path of the save/share export. A cached mask is never
+ * full resolution path of the save/share export. The
+ * {@link #replaceBackground(Object, Bitmap, BackgroundSpec)} /
+ * {@link #replaceBackground(Bitmap, BackgroundSpec)} pair is the
+ * background replace feature (issue #36): the same two paths composited
+ * over a fused background base layer instead of transparency, built by
+ * the shared {@link BackgroundComposer}. A cached mask is never
  * handed out: it is only destroyed, through {@link #releaseMask(Object)},
  * {@link #releaseAllMasks()} or the provider dispose.
  * <p>
@@ -67,10 +66,12 @@ public class SubjectSegEngine implements ProviderDisposable {
     private final ConcurrentHashMap<Object, Mat> mMaskCache;
     private final ILogger mLogger;
     private final ProviderValue<MLEngineInstance> mMLEngine;
+    private final ProviderValue<BackgroundComposer> mComposer;
 
     public SubjectSegEngine(Provider provider) {
         mLogger = provider.get(ILogger.class);
         mMLEngine = provider.lazyGet(MLEngineInstance.class);
+        mComposer = provider.lazyGet(BackgroundComposer.class);
         mMaskCache = new ConcurrentHashMap<>();
     }
 
@@ -208,6 +209,102 @@ public class SubjectSegEngine implements ProviderDisposable {
     }
 
     /**
+     * Process the bitmap by compositing the subject over the background
+     * layer described by the given spec, the cached-mask preview path of
+     * the background replace feature (issue #36): the mask comes from the
+     * per-key cache exactly like the key-driven
+     * {@link #removeBackground(Object, Bitmap)} (re-segmented just in time
+     * on a cache miss, never re-running the inference for the common
+     * preview rebuild). The fused base layer (solid colour, gradient,
+     * photo, optional subject shadow — see
+     * {@link BackgroundComposer#buildBase}) is built from the cached mask
+     * and composited beneath the subject, the caller owns and recycles
+     * nothing of it (the composer base is consumed inside this method).
+     * <p>
+     * This method runs no subject gate (it never returns null for a
+     * TYPE_NONE spec): whether the image has a subject at all is the
+     * {@link #prepareSubject(Object, Bitmap)} contract, exactly like the
+     * key-driven removeBackground. A spec of type
+     * {@link BackgroundSpec#TYPE_PHOTO} may throw when its photo file is
+     * unreadable (see {@link BackgroundComposer#buildBase}), the preview
+     * task treats that as a load failure.
+     *
+     * @param cacheKey       the opaque cache key the mask was prepared
+     *                       under (see
+     *                       {@link #prepareSubject(Object, Bitmap)})
+     * @param originalBitmap bitmap to be processed, never recycled by this
+     *                       method
+     * @param spec           the background specification
+     * @return a copy of the originalBitmap with the subject kept over the
+     * spec's background layer (ARGB_8888), owned by the caller
+     * @throws IOException when a TYPE_PHOTO spec's photo file cannot be
+     *         read or decoded
+     */
+    public Bitmap replaceBackground(Object cacheKey, Bitmap originalBitmap,
+                                    BackgroundSpec spec) throws IOException {
+        Mat mask = resolveCachedMask(cacheKey, originalBitmap);
+        Bitmap fusedBase = mComposer.get().buildBase(
+                originalBitmap.getWidth(), originalBitmap.getHeight(),
+                mask, spec);
+        try {
+            return mComposer.get().compositeSubject(
+                    originalBitmap, mask, fusedBase);
+        } finally {
+            if (fusedBase != null) {
+                fusedBase.recycle();
+            }
+        }
+    }
+
+    /**
+     * Process the bitmap by compositing the subject over the background
+     * layer described by the given spec, the one-shot full resolution path
+     * of the background replace save/share export: the mask is computed
+     * from the bitmap itself (never cached, the full resolution mask is
+     * the wrong resolution for the preview cache) and the subject gate
+     * runs first, exactly like {@link #removeBackground(Bitmap)}. On a
+     * passed gate the fused base layer of the spec (see
+     * {@link BackgroundComposer#buildBase}) is composited beneath the
+     * subject.
+     *
+     * @param originalBitmap bitmap to be processed, never recycled by this
+     *                       method
+     * @param spec           the background specification
+     * @return a copy of the originalBitmap with the subject kept over the
+     * spec's background layer (ARGB_8888), owned by the caller; or null
+     * when the mask covers less than the
+     * {@link SubjectSegProcessor#MIN_SUBJECT_AREA_RATIO} of the image
+     * area — the caller must skip the export then (the same gate as
+     * {@link #removeBackground(Bitmap)})
+     * @throws IOException when a TYPE_PHOTO spec's photo file cannot be
+     *         read or decoded
+     */
+    public Bitmap replaceBackground(Bitmap originalBitmap,
+                                    BackgroundSpec spec) throws IOException {
+        // the mask is owned by this method alone and released on every path
+        Mat mask = mMLEngine.get().getSubjectSegProcessor()
+                .computeMask(originalBitmap);
+        try {
+            if (!SubjectSegProcessor.hasSubject(mask)) {
+                return null;
+            }
+            Bitmap fusedBase = mComposer.get().buildBase(
+                    originalBitmap.getWidth(), originalBitmap.getHeight(),
+                    mask, spec);
+            try {
+                return mComposer.get().compositeSubject(
+                        originalBitmap, mask, fusedBase);
+            } finally {
+                if (fusedBase != null) {
+                    fusedBase.recycle();
+                }
+            }
+        } finally {
+            mask.release();
+        }
+    }
+
+    /**
      * Internal resolver of the per-key cached mask, the single place a mask
      * enters the cache: the first read of a key without a cached mask runs
      * the segmentation, later reads of the same key return the cached mask
@@ -306,9 +403,11 @@ public class SubjectSegEngine implements ProviderDisposable {
      * Composite the originalBitmap through the given mask, the shared body
      * of both removeBackground paths: the subject region keeps the original
      * pixels with the mask as alpha channel, everything else becomes fully
-     * transparent. The mask is only READ here and is never released (a
-     * cached mask belongs to the engine cache, the one-shot mask to the
-     * method that computed it).
+     * transparent. Delegates to the shared
+     * {@link BackgroundComposer#compositeSubject(Bitmap, Mat, Bitmap)}
+     * with no fused base (the transparent PNG result), the mask is only
+     * READ here and is never released (a cached mask belongs to the engine
+     * cache, the one-shot mask to the method that computed it).
      *
      * @param originalBitmap bitmap to be processed, never recycled by this
      *                       method
@@ -316,98 +415,7 @@ public class SubjectSegEngine implements ProviderDisposable {
      * @return a copy of the originalBitmap with only the subject kept
      * (ARGB_8888) for a transparent PNG export, owned by the caller
      */
-    private static Bitmap compositeSubject(Bitmap originalBitmap, Mat mask) {
-        checkMask(mask, originalBitmap);
-        Bitmap maskBitmap = toMaskBitmap(mask);
-        Bitmap result = null;
-        boolean delivered = false;
-        try {
-            result = Bitmap.createBitmap(originalBitmap.getWidth(),
-                    originalBitmap.getHeight(), Bitmap.Config.ARGB_8888);
-            Canvas canvas = new Canvas(result);
-            // the kept subject region is drawn as an offscreen layer so the
-            // DST_IN multiplication only affects it and the transparent
-            // base stays empty (the PersonSegEngine remove-mode pattern,
-            // there is no opaque base layer for a transparent PNG result)
-            int saveCount = canvas.saveLayer(0, 0, originalBitmap.getWidth(),
-                    originalBitmap.getHeight(), null);
-            try {
-                canvas.drawBitmap(originalBitmap, 0, 0, null);
-                Paint maskPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
-                maskPaint.setXfermode(
-                        new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
-                canvas.drawBitmap(maskBitmap, 0, 0, maskPaint);
-            } finally {
-                canvas.restoreToCount(saveCount);
-            }
-            delivered = true;
-            return result;
-        } finally {
-            maskBitmap.recycle();
-            // a composite that threw hands no result to the caller
-            if (!delivered && result != null) {
-                result.recycle();
-            }
-        }
-    }
-
-    /**
-     * Convert the CV_8U single channel mask to a white ARGB_8888 bitmap with
-     * the mask value as alpha channel, ready to be drawn as a Porter-Duff
-     * mask. matToBitmap supports the verified CV_8UC4 &lt;-&gt; ARGB_8888
-     * pair, so the single channel mask is merged into an RGBA Mat first. All
-     * four merged channels are the mask itself (RGB = alpha = mask value):
-     * Android ARGB_8888 bitmaps are premultiplied by default and matToBitmap
-     * copies the Mat bytes straight into that premultiplied storage, so
-     * merging constant white would produce INVALID premultiplied data
-     * (RGB=255 under alpha=0) which the framework composites as full white
-     * on every pixel of the draw rect. RGB = alpha is exactly the valid
-     * premultiplied representation of white with the mask opacity: it
-     * contributes white at alpha strength and nothing where the mask is 0.
-     */
-    private static Bitmap toMaskBitmap(Mat mask) {
-        int width = mask.cols();
-        int height = mask.rows();
-        Mat rgba = new Mat();
-        Bitmap maskBitmap = null;
-        boolean delivered = false;
-        try {
-            // every list handed to an org.opencv API must be a real
-            // java.util.ArrayList instance (see EfficientSamProcessor: the
-            // OpenCV 5 JNI list handling aborts under CheckJNI on an
-            // Arrays.asList view)
-            List<Mat> rgbaChannels = new ArrayList<>();
-            rgbaChannels.add(mask);
-            rgbaChannels.add(mask);
-            rgbaChannels.add(mask);
-            rgbaChannels.add(mask);
-            Core.merge(rgbaChannels, rgba);
-            maskBitmap = Bitmap.createBitmap(width, height,
-                    Bitmap.Config.ARGB_8888);
-            Utils.matToBitmap(rgba, maskBitmap);
-            delivered = true;
-            return maskBitmap;
-        } finally {
-            rgba.release();
-            // a mask bitmap no caller received must not linger until the
-            // next GC
-            if (!delivered && maskBitmap != null) {
-                maskBitmap.recycle();
-            }
-        }
-    }
-
-    /**
-     * The compositing reads the mask pixels aligned with the bitmap pixels,
-     * a dimension mismatch would produce a shifted or clipped mask silently
-     */
-    private static void checkMask(Mat mask, Bitmap originalBitmap) {
-        if (mask.cols() != originalBitmap.getWidth()
-                || mask.rows() != originalBitmap.getHeight()) {
-            throw new IllegalArgumentException("Mask dimensions ("
-                    + mask.cols() + "x" + mask.rows()
-                    + ") must match the bitmap dimensions ("
-                    + originalBitmap.getWidth() + "x" + originalBitmap.getHeight() + ")");
-        }
+    private Bitmap compositeSubject(Bitmap originalBitmap, Mat mask) {
+        return mComposer.get().compositeSubject(originalBitmap, mask, null);
     }
 }

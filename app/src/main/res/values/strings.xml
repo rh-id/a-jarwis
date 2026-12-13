@@ -128,4 +128,19 @@
     <string name="photo_restore_full_res_upscale_progress">Upscaling at full resolution…</string>
     <string name="photo_restore_error_upscale_failed">Upscaling failed</string>
     <string name="editor_hold_to_compare">Hold to see the original</string>
+    <string name="background">Background</string>
+    <string name="background_none">None</string>
+    <string name="background_white">White</string>
+    <string name="background_red">Red</string>
+    <string name="background_blue">Blue</string>
+    <string name="background_black">Black</string>
+    <string name="background_more_colors">More…</string>
+    <string name="background_gradient_custom">Gradient…</string>
+    <string name="background_photo">Photo</string>
+    <string name="background_shadow">Shadow</string>
+    <string name="color_hue">Hue</string>
+    <string name="color_saturation">Saturation</string>
+    <string name="color_brightness">Brightness</string>
+    <string name="color_top">Top color</string>
+    <string name="color_bottom">Bottom color</string>
 </resources>

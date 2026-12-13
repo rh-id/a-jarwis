@@ -124,4 +124,19 @@
     <string name="photo_restore_full_res_upscale_progress">Stækkun í fullri upplausn…</string>
     <string name="photo_restore_error_upscale_failed">Stækkun mistókst</string>
     <string name="editor_hold_to_compare">Haltu inni til að sjá frumritið</string>
+    <string name="background">Bakgrunnur</string>
+    <string name="background_none">Enginn</string>
+    <string name="background_white">Hvítt</string>
+    <string name="background_red">Rautt</string>
+    <string name="background_blue">Blátt</string>
+    <string name="background_black">Svart</string>
+    <string name="background_more_colors">Meira…</string>
+    <string name="background_gradient_custom">Litfalli…</string>
+    <string name="background_photo">Ljósmynd</string>
+    <string name="background_shadow">Skuggi</string>
+    <string name="color_hue">Litblær</string>
+    <string name="color_saturation">Mettun</string>
+    <string name="color_brightness">Birta</string>
+    <string name="color_top">Efri litur</string>
+    <string name="color_bottom">Neðri litur</string>
 </resources>

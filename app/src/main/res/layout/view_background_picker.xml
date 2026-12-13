@@ -1,0 +1,276 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/container_background_picker"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <androidx.appcompat.widget.AppCompatTextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/background" />
+
+    <HorizontalScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButtonToggleGroup
+                android:id="@+id/toggle_background"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                app:checkedButton="@+id/button_bg_none"
+                app:selectionRequired="false"
+                app:singleSelection="true">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/button_bg_none"
+                    style="?attr/materialIconButtonStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:contentDescription="@string/background_none"
+                    android:text="@string/background_none"
+                    android:textSize="12sp"
+                    app:icon="@drawable/ic_background_removal_black"
+                    app:iconGravity="textStart"
+                    app:iconTint="@color/btn_blur_shape_icon" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/button_bg_white"
+                    style="?attr/materialIconButtonStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:contentDescription="@string/background_white"
+                    android:text="@string/background_white"
+                    android:textSize="12sp"
+                    app:icon="@drawable/ic_bg_solid_white"
+                    app:iconTint="@null" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/button_bg_red"
+                    style="?attr/materialIconButtonStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:contentDescription="@string/background_red"
+                    android:text="@string/background_red"
+                    android:textSize="12sp"
+                    app:icon="@drawable/ic_bg_solid_red"
+                    app:iconTint="@null" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/button_bg_blue"
+                    style="?attr/materialIconButtonStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:contentDescription="@string/background_blue"
+                    android:text="@string/background_blue"
+                    android:textSize="12sp"
+                    app:icon="@drawable/ic_bg_solid_blue"
+                    app:iconTint="@null" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/button_bg_black"
+                    style="?attr/materialIconButtonStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:contentDescription="@string/background_black"
+                    android:text="@string/background_black"
+                    android:textSize="12sp"
+                    app:icon="@drawable/ic_bg_solid_black"
+                    app:iconTint="@null" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/button_bg_more"
+                    style="?attr/materialIconButtonStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:contentDescription="@string/background_more_colors"
+                    android:text="@string/background_more_colors"
+                    android:textSize="12sp"
+                    app:icon="@drawable/ic_bg_solid_more"
+                    app:iconGravity="textStart"
+                    app:iconTint="@color/btn_blur_shape_icon" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/button_bg_gradient_custom"
+                    style="?attr/materialIconButtonStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:contentDescription="@string/background_gradient_custom"
+                    android:text="@string/background_gradient_custom"
+                    android:textSize="12sp"
+                    app:icon="@drawable/ic_bg_gradient_custom"
+                    app:iconTint="@null" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/button_bg_photo"
+                    style="?attr/materialIconButtonStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:contentDescription="@string/background_photo"
+                    android:text="@string/background_photo"
+                    android:textSize="12sp"
+                    app:icon="@drawable/ic_photo_restore_black"
+                    app:iconGravity="textStart"
+                    app:iconTint="@color/btn_blur_shape_icon" />
+            </com.google.android.material.button.MaterialButtonToggleGroup>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/button_bg_shadow"
+                style="?attr/materialIconButtonStyle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/text_margin"
+                android:checkable="true"
+                android:contentDescription="@string/background_shadow"
+                android:text="@string/background_shadow"
+                android:textSize="12sp"
+                app:icon="@drawable/ic_bg_shadow"
+                app:iconGravity="textStart"
+                app:iconTint="@color/btn_blur_shape_icon" />
+        </LinearLayout>
+    </HorizontalScrollView>
+
+    <!-- Inline HSV colour editing panel (issue #36): expanded below the
+         chip row while a custom colour / custom gradient is edited so the
+         preview recolours live during the drag. Top group always present,
+         bottom group only for the custom gradient. -->
+    <LinearLayout
+        android:id="@+id/container_color_panel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <androidx.appcompat.widget.AppCompatTextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/color_top" />
+
+        <View
+            android:id="@+id/swatch_color_top"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="8dp"
+            android:background="@color/white" />
+
+        <androidx.appcompat.widget.AppCompatTextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/color_hue" />
+
+        <com.google.android.material.slider.Slider
+            android:id="@+id/slider_hue_top"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:contentDescription="@string/color_hue"
+            android:value="0"
+            android:valueFrom="0"
+            android:valueTo="360"
+            app:labelBehavior="gone" />
+
+        <androidx.appcompat.widget.AppCompatTextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/color_saturation" />
+
+        <com.google.android.material.slider.Slider
+            android:id="@+id/slider_saturation_top"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:contentDescription="@string/color_saturation"
+            android:value="100"
+            android:valueFrom="0"
+            android:valueTo="100"
+            app:labelBehavior="gone" />
+
+        <androidx.appcompat.widget.AppCompatTextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/color_brightness" />
+
+        <com.google.android.material.slider.Slider
+            android:id="@+id/slider_brightness_top"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:contentDescription="@string/color_brightness"
+            android:value="100"
+            android:valueFrom="0"
+            android:valueTo="100"
+            app:labelBehavior="gone" />
+
+        <LinearLayout
+            android:id="@+id/container_color_bottom"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <androidx.appcompat.widget.AppCompatTextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:text="@string/color_bottom" />
+
+            <View
+                android:id="@+id/swatch_color_bottom"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="8dp"
+                android:background="@color/white" />
+
+            <androidx.appcompat.widget.AppCompatTextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/color_hue" />
+
+            <com.google.android.material.slider.Slider
+                android:id="@+id/slider_hue_bottom"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:contentDescription="@string/color_hue"
+                android:value="0"
+                android:valueFrom="0"
+                android:valueTo="360"
+                app:labelBehavior="gone" />
+
+            <androidx.appcompat.widget.AppCompatTextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/color_saturation" />
+
+            <com.google.android.material.slider.Slider
+                android:id="@+id/slider_saturation_bottom"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:contentDescription="@string/color_saturation"
+                android:value="100"
+                android:valueFrom="0"
+                android:valueTo="100"
+                app:labelBehavior="gone" />
+
+            <androidx.appcompat.widget.AppCompatTextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/color_brightness" />
+
+            <com.google.android.material.slider.Slider
+                android:id="@+id/slider_brightness_bottom"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:contentDescription="@string/color_brightness"
+                android:value="100"
+                android:valueFrom="0"
+                android:valueTo="100"
+                app:labelBehavior="gone" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

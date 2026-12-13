@@ -124,4 +124,19 @@
     <string name="photo_restore_full_res_upscale_progress">Oppskalering i full oppløsning…</string>
     <string name="photo_restore_error_upscale_failed">Kunne ikke oppskalere</string>
     <string name="editor_hold_to_compare">Hold inne for å se originalen</string>
+    <string name="background">Bakgrunn</string>
+    <string name="background_none">Ingen</string>
+    <string name="background_white">Hvit</string>
+    <string name="background_red">Rød</string>
+    <string name="background_blue">Blå</string>
+    <string name="background_black">Svart</string>
+    <string name="background_more_colors">Mer…</string>
+    <string name="background_gradient_custom">Gradient…</string>
+    <string name="background_photo">Bilde</string>
+    <string name="background_shadow">Skygge</string>
+    <string name="color_hue">Fargetone</string>
+    <string name="color_saturation">Metning</string>
+    <string name="color_brightness">Lysstyrke</string>
+    <string name="color_top">Farge øverst</string>
+    <string name="color_bottom">Farge nederst</string>
 </resources>

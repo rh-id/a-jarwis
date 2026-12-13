@@ -124,4 +124,19 @@
     <string name="photo_restore_full_res_upscale_progress">Engrondiment en resoluziun cumplaina…</string>
     <string name="photo_restore_error_upscale_failed">Engrondir n\'è betg reussì</string>
     <string name="editor_hold_to_compare">Tenir premì per vesair l\'original</string>
+    <string name="background">Fund</string>
+    <string name="background_none">Nagin</string>
+    <string name="background_white">Alv</string>
+    <string name="background_red">Cotschen</string>
+    <string name="background_blue">Blau</string>
+    <string name="background_black">Nair</string>
+    <string name="background_more_colors">Dapli…</string>
+    <string name="background_gradient_custom">Sfumatura…</string>
+    <string name="background_photo">Foto</string>
+    <string name="background_shadow">Sumbriva</string>
+    <string name="color_hue">Tonalitad</string>
+    <string name="color_saturation">Saturaziun</string>
+    <string name="color_brightness">Claritad</string>
+    <string name="color_top">Colur ensim</string>
+    <string name="color_bottom">Colur davot</string>
 </resources>

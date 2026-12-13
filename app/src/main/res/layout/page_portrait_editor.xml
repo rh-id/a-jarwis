@@ -44,6 +44,10 @@
             android:visibility="gone" />
     </FrameLayout>
 
+    <!-- The controls box hugs its content (pinned to the screen bottom,
+         the image area flexes above it), with a hard cap so the expanded
+         gradient panel can never overflow over the toolbar: past 400dp of
+         controls the ScrollView scrolls them vertically instead. -->
     <LinearLayout
         android:id="@+id/container_button"
         android:layout_width="match_parent"
@@ -52,118 +56,137 @@
         android:padding="@dimen/text_margin"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintLeft_toLeftOf="parent"
-        app:layout_constraintRight_toRightOf="parent">
+        app:layout_constraintRight_toRightOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/container_imageView"
+        app:layout_constraintHeight_max="400dp"
+        app:layout_constrainedHeight="true"
+        app:layout_constraintVertical_bias="1.0">
 
-        <LinearLayout
-            android:id="@+id/container_mode_config"
+        <ScrollView
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:layout_height="match_parent">
 
-            <com.google.android.material.button.MaterialButtonToggleGroup
-                android:id="@+id/toggle_portrait_mode"
-                android:layout_width="wrap_content"
+            <LinearLayout
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                app:checkedButton="@+id/button_mode_blur"
-                app:selectionRequired="true"
-                app:singleSelection="true">
+                android:orientation="vertical">
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/button_mode_blur"
-                    style="?attr/materialIconButtonStyle"
-                    android:layout_width="wrap_content"
+                <LinearLayout
+                    android:id="@+id/container_mode_config"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:contentDescription="@string/blur_background"
-                    app:icon="@drawable/ic_blur_shape_circle"
-                    app:iconGravity="textStart"
-                    app:iconTint="@color/btn_blur_shape_icon" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/button_mode_remove"
-                    style="?attr/materialIconButtonStyle"
-                    android:layout_width="wrap_content"
+                    <com.google.android.material.button.MaterialButtonToggleGroup
+                        android:id="@+id/toggle_portrait_mode"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        app:checkedButton="@+id/button_mode_blur"
+                        app:selectionRequired="true"
+                        app:singleSelection="true">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/button_mode_blur"
+                            style="?attr/materialIconButtonStyle"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:contentDescription="@string/blur_background"
+                            app:icon="@drawable/ic_blur_shape_circle"
+                            app:iconGravity="textStart"
+                            app:iconTint="@color/btn_blur_shape_icon" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/button_mode_remove"
+                            style="?attr/materialIconButtonStyle"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:contentDescription="@string/remove_background"
+                            app:icon="@drawable/ic_portrait_black"
+                            app:iconGravity="textStart"
+                            app:iconTint="@color/btn_blur_shape_icon" />
+                    </com.google.android.material.button.MaterialButtonToggleGroup>
+
+                    <com.google.android.material.slider.Slider
+                        android:id="@+id/slider_blur_strength"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="@dimen/text_margin"
+                        android:layout_weight="1"
+                        android:contentDescription="@string/blur_strength"
+                        android:stepSize="1"
+                        android:value="3"
+                        android:valueFrom="1"
+                        android:valueTo="5"
+                        app:labelBehavior="gone" />
+                </LinearLayout>
+
+                <include
+                    android:id="@+id/container_background_picker"
+                    layout="@layout/view_background_picker" />
+
+                <LinearLayout
+                    android:id="@+id/container_pager"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:contentDescription="@string/remove_background"
-                    app:icon="@drawable/ic_portrait_black"
-                    app:iconGravity="textStart"
-                    app:iconTint="@color/btn_blur_shape_icon" />
-            </com.google.android.material.button.MaterialButtonToggleGroup>
+                    android:layout_marginTop="@dimen/text_margin"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
 
-            <com.google.android.material.slider.Slider
-                android:id="@+id/slider_blur_strength"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="@dimen/text_margin"
-                android:layout_weight="1"
-                android:contentDescription="@string/blur_strength"
-                android:stepSize="1"
-                android:value="3"
-                android:valueFrom="1"
-                android:valueTo="5"
-                app:labelBehavior="gone" />
-        </LinearLayout>
+                    <Space
+                        android:layout_width="0dp"
+                        android:layout_height="1dp"
+                        android:layout_weight="1" />
 
-        <LinearLayout
-            android:id="@+id/container_pager"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/text_margin"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+                    <androidx.appcompat.widget.AppCompatImageButton
+                        android:id="@+id/button_prev_image"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="@string/back"
+                        app:srcCompat="@drawable/ic_arrow_back_white"
+                        app:tint="@color/daynight_black_white" />
 
-            <Space
-                android:layout_width="0dp"
-                android:layout_height="1dp"
-                android:layout_weight="1" />
+                    <androidx.appcompat.widget.AppCompatTextView
+                        android:id="@+id/text_image_pager"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="@dimen/text_margin"
+                        android:layout_marginEnd="@dimen/text_margin"
+                        android:textSize="@dimen/medium_body_text" />
 
-            <androidx.appcompat.widget.AppCompatImageButton
-                android:id="@+id/button_prev_image"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="@string/back"
-                app:srcCompat="@drawable/ic_arrow_back_white"
-                app:tint="@color/daynight_black_white" />
+                    <androidx.appcompat.widget.AppCompatImageButton
+                        android:id="@+id/button_next_image"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="@string/next"
+                        app:srcCompat="@drawable/ic_arrow_forward_white"
+                        app:tint="@color/daynight_black_white" />
+                </LinearLayout>
 
-            <androidx.appcompat.widget.AppCompatTextView
-                android:id="@+id/text_image_pager"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="@dimen/text_margin"
-                android:layout_marginEnd="@dimen/text_margin"
-                android:textSize="@dimen/medium_body_text" />
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/text_margin"
+                    android:orientation="horizontal">
 
-            <androidx.appcompat.widget.AppCompatImageButton
-                android:id="@+id/button_next_image"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="@string/next"
-                app:srcCompat="@drawable/ic_arrow_forward_white"
-                app:tint="@color/daynight_black_white" />
-        </LinearLayout>
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/button_share"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="@dimen/text_margin"
+                        android:layout_weight="1"
+                        android:text="@string/share" />
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/text_margin"
-            android:orientation="horizontal">
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/button_share"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="@dimen/text_margin"
-                android:layout_weight="1"
-                android:text="@string/share" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/button_save"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="@string/save" />
-        </LinearLayout>
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/button_save"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/save" />
+                </LinearLayout>
+            </LinearLayout>
+        </ScrollView>
     </LinearLayout>
 </androidx.constraintlayout.widget.ConstraintLayout>

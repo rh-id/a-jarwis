@@ -124,4 +124,19 @@
     <string name="photo_restore_full_res_upscale_progress">Suuendamine täielahenduses…</string>
     <string name="photo_restore_error_upscale_failed">Suuendamine ebaõnnestus</string>
     <string name="editor_hold_to_compare">Hoia all, et näha originaali</string>
+    <string name="background">Taust</string>
+    <string name="background_none">Puudub</string>
+    <string name="background_white">Valge</string>
+    <string name="background_red">Punane</string>
+    <string name="background_blue">Sinine</string>
+    <string name="background_black">Must</string>
+    <string name="background_more_colors">Rohkem…</string>
+    <string name="background_gradient_custom">Üleminek…</string>
+    <string name="background_photo">Foto</string>
+    <string name="background_shadow">Vari</string>
+    <string name="color_hue">Toon</string>
+    <string name="color_saturation">Küllastus</string>
+    <string name="color_brightness">Heledus</string>
+    <string name="color_top">Ülemine värv</string>
+    <string name="color_bottom">Alumine värv</string>
 </resources>

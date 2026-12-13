@@ -1,6 +1,7 @@
 package m.co.rh.id.a_jarwis.ml_engine.provider;
 
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.AIDetectEngine;
+import m.co.rh.id.a_jarwis.ml_engine.provider.component.BackgroundComposer;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.DepthEngine;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.FaceEngine;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.MLEngineInstance;
@@ -30,6 +31,8 @@ public class MLEngineProviderModule implements ProviderModule {
                 () -> new PersonSegEngine(provider));
         providerRegistry.registerLazy(SubjectSegEngine.class,
                 () -> new SubjectSegEngine(provider));
+        providerRegistry.registerLazy(BackgroundComposer.class,
+                () -> new BackgroundComposer(provider));
         providerRegistry.registerLazy(DepthEngine.class,
                 () -> new DepthEngine(provider));
         providerRegistry.registerLazy(MagicEraserEngine.class,

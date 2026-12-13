@@ -2,16 +2,21 @@ package m.co.rh.id.a_jarwis.app.ui.page.editor;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.Intent;
 import android.graphics.Bitmap;
+import android.graphics.Color;
 import android.net.Uri;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.widget.AppCompatImageButton;
 import androidx.appcompat.widget.AppCompatImageView;
 import androidx.appcompat.widget.AppCompatTextView;
 import com.google.android.material.appbar.MaterialToolbar;
+import com.google.android.material.button.MaterialButton;
 import com.google.android.material.button.MaterialButtonToggleGroup;
 import com.google.android.material.slider.Slider;
 
@@ -39,6 +44,7 @@ import m.co.rh.id.a_jarwis.base.provider.component.helper.MediaHelper;
 import m.co.rh.id.a_jarwis.base.rx.RxDisposer;
 import m.co.rh.id.a_jarwis.base.ui.component.ZoomPanController;
 import m.co.rh.id.a_jarwis.base.util.UiUtils;
+import m.co.rh.id.a_jarwis.ml_engine.model.BackgroundSpec;
 import m.co.rh.id.a_jarwis.ml_engine.model.BlurConfig;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.PersonSegEngine;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.PersonSegMask;
@@ -49,6 +55,7 @@ import m.co.rh.id.anavigator.StatefulView;
 import m.co.rh.id.anavigator.annotation.NavInject;
 import m.co.rh.id.anavigator.component.INavigator;
 import m.co.rh.id.anavigator.component.NavBackPressResult;
+import m.co.rh.id.anavigator.component.NavOnActivityResult;
 import m.co.rh.id.anavigator.component.NavOnBackPressed;
 import m.co.rh.id.anavigator.component.RequireComponent;
 import m.co.rh.id.aprovider.Provider;
@@ -56,12 +63,14 @@ import m.co.rh.id.aprovider.Provider;
 /**
  * Interactive portrait mode editor.
  * Segments the person of each picked image, the user toggles per image between
- * blurring the background (JPEG result) and removing the background
- * (transparent PNG result) with a blur strength slider for the blur mode.
+ * blurring the background (JPEG result) and removing the background (a
+ * transparent PNG result, or an opaque background from the replace picker —
+ * solid colour, gradient, custom photo, optional subject shadow — exported
+ * as JPEG, issue #36) with a blur strength slider for the blur mode.
  * The preview composites run at a downscaled preview resolution, the save/share
  * re-segments at the full resolution before writing the result.
  */
-public class PortraitEditorPage extends StatefulView<Activity> implements RequireComponent<Provider>, NavOnBackPressed<Activity>, View.OnClickListener, ZoomPanController.CompareHost {
+public class PortraitEditorPage extends StatefulView<Activity> implements RequireComponent<Provider>, NavOnBackPressed<Activity>, NavOnActivityResult<Activity>, View.OnClickListener, ZoomPanController.CompareHost {
 
     private static final String TAG = "PortraitEditorPage";
 
@@ -71,8 +80,9 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
      */
     public static final int MODE_BLUR_BACKGROUND = 0;
     /**
-     * Portrait edit mode of an image: the background is removed (transparent),
-     * the result is exported as PNG
+     * Portrait edit mode of an image: the background is removed, the result
+     * is exported as PNG (a transparent PNG) or as JPEG when a background
+     * replace spec is set on the image (issue #36)
      */
     public static final int MODE_REMOVE_BACKGROUND = 1;
 
@@ -90,6 +100,16 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
      * do not survive a process restart
      */
     private static final String EDITOR_SOURCE_PREFIX = "portrait_editor_source_";
+    /**
+     * File name prefix of the private cache copy of a picked background
+     * photo (issue #36), created for the same reason as the source copies
+     */
+    private static final String BACKGROUND_PHOTO_PREFIX = "background_photo_";
+    /**
+     * Request code of the in-page background photo picker (issue #36),
+     * page-local and outside the HomeWorkflow pick codes 1-12
+     */
+    private static final int REQUEST_PICK_BACKGROUND = 101;
 
     /**
      * Serializable editor state of this page,
@@ -124,6 +144,12 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
          * Blur strength (BlurConfig range), only used by the blur mode
          */
         private int mStrength;
+        /**
+         * The background replace spec of the remove mode (issue #36), null
+         * on a legacy snapshot (restored as the transparent TYPE_NONE
+         * default through {@link #getBackgroundSpec})
+         */
+        private BackgroundSpec mBackgroundSpec;
 
         private Boolean getHasPerson() {
             return mHasPerson;
@@ -148,6 +174,14 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         private void setStrength(int strength) {
             mStrength = strength;
         }
+
+        private BackgroundSpec getBackgroundSpec() {
+            return mBackgroundSpec;
+        }
+
+        private void setBackgroundSpec(BackgroundSpec backgroundSpec) {
+            mBackgroundSpec = backgroundSpec;
+        }
     }
 
     /**
@@ -158,6 +192,7 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         private final int mImageIndex;
         private final int mMode;
         private final int mStrength;
+        private final BackgroundSpec mBackgroundSpec;
         private final Bitmap mResult;
         /**
          * The un-composited base preview this result was built from, the
@@ -167,10 +202,12 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
          */
         private Bitmap mBasePreview;
 
-        private ResultCache(int imageIndex, int mode, int strength, Bitmap result) {
+        private ResultCache(int imageIndex, int mode, int strength,
+                            BackgroundSpec backgroundSpec, Bitmap result) {
             mImageIndex = imageIndex;
             mMode = mode;
             mStrength = strength;
+            mBackgroundSpec = backgroundSpec;
             mResult = result;
         }
     }
@@ -240,6 +277,40 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
     private transient AppCompatImageButton mButtonNextImage;
     private transient MaterialButtonToggleGroup mTogglePortraitMode;
     private transient Slider mSliderBlurStrength;
+    /**
+     * The background picker include's root (issue #36), its visibility
+     * follows the remove mode
+     */
+    private transient View mContainerBackgroundPicker;
+    /**
+     * Background replace chip row (issue #36), the single-selection toggle
+     * group of the included picker layout
+     */
+    private transient MaterialButtonToggleGroup mToggleBackground;
+    /**
+     * Background shadow toggle of the included picker layout, OUTSIDE the
+     * toggle group (independent of the background kind)
+     */
+    private transient View mButtonBackgroundShadow;
+    /**
+     * The inline HSV colour panel of the included picker layout (issue
+     * #36), expanded below the chip row while a custom colour / custom
+     * gradient is edited so the preview recolours live during the drag
+     */
+    private transient View mContainerColorPanel;
+    private transient View mSwatchColorTop;
+    private transient Slider mHueTop;
+    private transient Slider mSaturationTop;
+    private transient Slider mBrightnessTop;
+    /**
+     * The bottom-colour group of the panel, visible only while a custom
+     * gradient is edited
+     */
+    private transient View mContainerColorBottom;
+    private transient View mSwatchColorBottom;
+    private transient Slider mHueBottom;
+    private transient Slider mSaturationBottom;
+    private transient Slider mBrightnessBottom;
     private transient AppCompatTextView mTextNoPerson;
     /**
      * Busy-guard progress dialog of the editor pipelines (see
@@ -278,6 +349,20 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
      * programmatically, so the update does not feed back into the change handlers
      */
     private transient boolean mIsUpdatingModeControls;
+    /**
+     * true while the inline colour panel was explicitly requested through
+     * the More/Gradient chip, so it stays expanded even over a PRESET
+     * colour/gradient spec (a preset and a dragged colour of the same
+     * value are indistinguishable in the spec) — cleared when a chip that
+     * carries no panel is selected and on every image switch
+     */
+    private transient boolean mColorPanelRequested;
+    /**
+     * true between a colour slider's start/stop tracking events, so a
+     * change callback during that window is a drag tick (live preview)
+     * while one outside it is a keyboard change (immediate commit)
+     */
+    private transient boolean mIsDraggingColorSlider;
 
     public PortraitEditorPage() {
         mEditorState = new SerialBehaviorSubject<>();
@@ -342,6 +427,7 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
                 changeMode(MODE_REMOVE_BACKGROUND);
             }
         });
+        setupBackgroundPicker(rootView);
         mSliderBlurStrength = rootView.findViewById(R.id.slider_blur_strength);
         mSliderBlurStrength.addOnSliderTouchListener(new Slider.OnSliderTouchListener() {
             /**
@@ -395,6 +481,7 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         mRxDisposer.add("createView_purgeTempFiles", Single.fromCallable(() -> {
                     long maxAgeMillis = TimeUnit.HOURS.toMillis(1);
                     mFileHelper.deleteTempFiles(EDITOR_SOURCE_PREFIX, maxAgeMillis, protectedPaths);
+                    mFileHelper.deleteTempFiles(BACKGROUND_PHOTO_PREFIX, maxAgeMillis, protectedPaths);
                     mFileHelper.deleteTempFiles(SHARE_FILE_PREFIX, maxAgeMillis, protectedPaths);
                     return true;
                 })
@@ -415,13 +502,27 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         if (editorState == null) {
             return protectedPaths;
         }
-        for (String uri : editorState.mUris) {
+        for (int i = 0; i < editorState.mUris.size(); i++) {
+            String uri = editorState.mUris.get(i);
             if (uri == null) {
                 continue;
             }
             Uri parsed = Uri.parse(uri);
             if ("file".equals(parsed.getScheme())) {
                 protectedPaths.add(parsed.getPath());
+            }
+            // the background photo's private cache copy of each image is a
+            // live session file too (issue #36), a restored session keeps
+            // reading it
+            BackgroundSpec backgroundSpec =
+                    editorState.mImageEditStates.get(i).getBackgroundSpec();
+            if (backgroundSpec != null
+                    && backgroundSpec.getType() == BackgroundSpec.TYPE_PHOTO
+                    && backgroundSpec.getPhotoUri() != null) {
+                Uri photoUri = Uri.parse(backgroundSpec.getPhotoUri());
+                if ("file".equals(photoUri.getScheme())) {
+                    protectedPaths.add(photoUri.getPath());
+                }
             }
         }
         return protectedPaths;
@@ -475,6 +576,19 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         mButtonNextImage = null;
         mTogglePortraitMode = null;
         mSliderBlurStrength = null;
+        mContainerBackgroundPicker = null;
+        mToggleBackground = null;
+        mButtonBackgroundShadow = null;
+        mContainerColorPanel = null;
+        mSwatchColorTop = null;
+        mHueTop = null;
+        mSaturationTop = null;
+        mBrightnessTop = null;
+        mContainerColorBottom = null;
+        mSwatchColorBottom = null;
+        mHueBottom = null;
+        mSaturationBottom = null;
+        mBrightnessBottom = null;
         mTextNoPerson = null;
         if (mSvProvider != null) {
             mSvProvider.dispose();
@@ -528,6 +642,27 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         return handleBack();
     }
 
+    @Override
+    public void onActivityResult(View currentView, Activity activity,
+                                 INavigator INavigator, int requestCode,
+                                 int resultCode, Intent data) {
+        if (requestCode != REQUEST_PICK_BACKGROUND) {
+            return;
+        }
+        if (resultCode != Activity.RESULT_OK) {
+            // a cancelled pick keeps the current spec, the chip selection
+            // reverts to it
+            updateModeControls(mEditorState.getValue());
+            return;
+        }
+        Uri pickedUri = firstPickedUri(data);
+        if (pickedUri != null) {
+            startBackgroundPhotoCopy(activity, pickedUri);
+        } else {
+            updateModeControls(mEditorState.getValue());
+        }
+    }
+
     private EditorState parseRouteArgs() {
         EditorState editorState = new EditorState();
         editorState.mUris = new ArrayList<>();
@@ -572,7 +707,9 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         int strength = getImageStrength(editorState, index);
         ResultCache resultCache = mResultCache;
         if (resultCache != null && resultCache.mImageIndex == index
-                && resultCache.mMode == mode && resultCache.mStrength == strength) {
+                && resultCache.mMode == mode && resultCache.mStrength == strength
+                && resultCache.mBackgroundSpec.equals(
+                getBackgroundSpec(editorState, index))) {
             showResult(resultCache.mResult);
             updateNoPersonNote(editorState);
             return;
@@ -717,7 +854,9 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
                     EditorState currentState = mEditorState.getValue();
                     if (resultCache.mImageIndex != currentState.mCurrentIndex
                             || resultCache.mMode != getImageMode(currentState, resultCache.mImageIndex)
-                            || resultCache.mStrength != getImageStrength(currentState, resultCache.mImageIndex)) {
+                            || resultCache.mStrength != getImageStrength(currentState, resultCache.mImageIndex)
+                            || !resultCache.mBackgroundSpec.equals(
+                            getBackgroundSpec(currentState, resultCache.mImageIndex))) {
                         // the user has switched to another image or config meanwhile
                         if (resultCache.mResult != null) {
                             resultCache.mResult.recycle();
@@ -746,6 +885,9 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
      * Build the display result of the image at the given index. Runs on a
      * background thread: decodes the preview, reads the cached mask (segmented
      * just in time when the cache has no entry yet) and composites the mode.
+     * The remove mode composites over the effective background spec's fused
+     * base layer when one is set (issue #36), a photo decode failure
+     * propagates to the prepareResult error consumer.
      */
     private ResultCache buildResult(EditorState editorState, int index, int mode, int strength)
             throws IOException {
@@ -763,10 +905,17 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
                 preview = null; // the ownership moved to the ResultCache
             } else {
                 PersonSegMask mask = mPersonSegEngine.getMask(index, preview);
-                result = mode == MODE_REMOVE_BACKGROUND
-                        ? mPersonSegEngine.removeBackground(preview, mask)
-                        : mPersonSegEngine.blurBackground(preview, mask,
-                        new BlurConfig(BlurConfig.SHAPE_ELLIPSE, strength), previewScale);
+                if (mode == MODE_REMOVE_BACKGROUND) {
+                    BackgroundSpec backgroundSpec = getBackgroundSpec(editorState, index);
+                    result = backgroundSpec.getType() == BackgroundSpec.TYPE_NONE
+                            ? mPersonSegEngine.removeBackground(preview, mask)
+                            : mPersonSegEngine.replaceBackground(preview, mask,
+                            backgroundSpec);
+                } else {
+                    result = mPersonSegEngine.blurBackground(preview, mask,
+                            new BlurConfig(BlurConfig.SHAPE_ELLIPSE, strength),
+                            previewScale);
+                }
                 // the un-composited preview is kept as the hold-to-compare
                 // source, its ownership moves into the ResultCache (moved
                 // only after the composite succeeded, the catch below
@@ -774,7 +923,8 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
                 basePreview = preview;
                 preview = null;
             }
-            ResultCache resultCache = new ResultCache(index, mode, strength, result);
+            ResultCache resultCache = new ResultCache(index, mode, strength,
+                    getBackgroundSpec(editorState, index), result);
             resultCache.mBasePreview = basePreview;
             return resultCache;
         } catch (Exception | OutOfMemoryError e) {
@@ -865,6 +1015,9 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
             return;
         }
         editorState.mCurrentIndex = nextIndex;
+        // the panel request belongs to the previous image, the reflection
+        // re-derives the panel from THIS image's own spec
+        mColorPanelRequested = false;
         mEditorState.onNext(editorState);
     }
 
@@ -890,6 +1043,18 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
             strength = BlurConfig.STRENGTH_DEFAULT;
         }
         return strength;
+    }
+
+    /**
+     * @return the effective background spec of the image at the given
+     * index, defaulting to a transparent TYPE_NONE spec when the stored
+     * one is null (a legacy snapshot without the spec restored, the
+     * getImageMode pattern)
+     */
+    private BackgroundSpec getBackgroundSpec(EditorState editorState, int index) {
+        BackgroundSpec backgroundSpec =
+                editorState.mImageEditStates.get(index).getBackgroundSpec();
+        return backgroundSpec == null ? new BackgroundSpec() : backgroundSpec;
     }
 
     /**
@@ -937,11 +1102,14 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
     }
 
     /**
-     * Reflect the mode of the currently displayed image in the mode controls,
-     * the programmatic updates must not feed back into the change handlers
+     * Reflect the mode of the currently displayed image in the mode
+     * controls (the background picker include follows the remove mode and
+     * its chips re-reflect the current image's spec), the programmatic
+     * updates must not feed back into the change handlers
      */
     private void updateModeControls(EditorState editorState) {
-        if (mTogglePortraitMode == null || mSliderBlurStrength == null) {
+        if (mTogglePortraitMode == null || mSliderBlurStrength == null
+                || editorState == null) {
             return;
         }
         int mode = getImageMode(editorState, editorState.mCurrentIndex);
@@ -957,9 +1125,610 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
             mSliderBlurStrength.setVisibility(mode == MODE_BLUR_BACKGROUND
                     ? View.VISIBLE : View.GONE);
             mSliderBlurStrength.setValue(strength);
+            // the background picker (issue #36) only makes sense in the
+            // remove mode, and its chips reflect the CURRENT image's spec
+            // on every image switch
+            mContainerBackgroundPicker.setVisibility(
+                    mode == MODE_REMOVE_BACKGROUND
+                            ? View.VISIBLE : View.GONE);
+            updateBackgroundControls(editorState);
         } finally {
             mIsUpdatingModeControls = false;
         }
+    }
+
+    // background replace picker (issue #36), remove mode only
+
+    /**
+     * Wire the included background picker: the single-selection chip group
+     * (with the custom colour / custom gradient / photo affordances), the
+     * separate shadow toggle and the inline HSV colour panel. Every
+     * handler busy-guards on the progress dialog AND the mode-controls
+     * reflection flag — the executor pool is weight-5, an ungated click
+     * could run a second pipeline concurrently and computeMask forbids
+     * concurrency.
+     */
+    private void setupBackgroundPicker(View rootView) {
+        mContainerBackgroundPicker =
+                rootView.findViewById(R.id.container_background_picker);
+        mToggleBackground = rootView.findViewById(R.id.toggle_background);
+        mButtonBackgroundShadow =
+                rootView.findViewById(R.id.button_bg_shadow);
+        mContainerColorPanel =
+                rootView.findViewById(R.id.container_color_panel);
+        mSwatchColorTop = rootView.findViewById(R.id.swatch_color_top);
+        mHueTop = rootView.findViewById(R.id.slider_hue_top);
+        mSaturationTop = rootView.findViewById(R.id.slider_saturation_top);
+        mBrightnessTop =
+                rootView.findViewById(R.id.slider_brightness_top);
+        mContainerColorBottom =
+                rootView.findViewById(R.id.container_color_bottom);
+        mSwatchColorBottom = rootView.findViewById(R.id.swatch_color_bottom);
+        mHueBottom = rootView.findViewById(R.id.slider_hue_bottom);
+        mSaturationBottom =
+                rootView.findViewById(R.id.slider_saturation_bottom);
+        mBrightnessBottom =
+                rootView.findViewById(R.id.slider_brightness_bottom);
+        mToggleBackground.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
+            if (mIsUpdatingModeControls) {
+                // programmatic reflection must not feed back into the
+                // change handlers
+                return;
+            }
+            if (!isChecked) {
+                // a singleSelection re-tap DESELECTS: keep the current
+                // spec and re-reflect the chips
+                updateModeControls(mEditorState.getValue());
+                return;
+            }
+            handleBackgroundChipChecked(checkedId);
+        });
+        mButtonBackgroundShadow.setOnClickListener(v -> {
+            if (mIsUpdatingModeControls) {
+                return;
+            }
+            toggleBackgroundShadow();
+        });
+        Slider.OnSliderTouchListener trackingListener =
+                new Slider.OnSliderTouchListener() {
+                    @Override
+                    public void onStartTrackingTouch(Slider slider) {
+                        mIsDraggingColorSlider = true;
+                    }
+
+                    @Override
+                    public void onStopTrackingTouch(Slider slider) {
+                        mIsDraggingColorSlider = false;
+                        // the drag ends: commit the new colour into the
+                        // CURRENT image's spec (the blur-slider
+                        // precedent), the standard cached-mask rebuild
+                        // runs through the emission
+                        commitColorSliders();
+                    }
+                };
+        mHueTop.addOnSliderTouchListener(trackingListener);
+        mSaturationTop.addOnSliderTouchListener(trackingListener);
+        mBrightnessTop.addOnSliderTouchListener(trackingListener);
+        mHueBottom.addOnSliderTouchListener(trackingListener);
+        mSaturationBottom.addOnSliderTouchListener(trackingListener);
+        mBrightnessBottom.addOnSliderTouchListener(trackingListener);
+        Slider.OnChangeListener changeListener =
+                (slider, value, fromUser) -> onColorSliderChanged(fromUser);
+        mHueTop.addOnChangeListener(changeListener);
+        mSaturationTop.addOnChangeListener(changeListener);
+        mBrightnessTop.addOnChangeListener(changeListener);
+        mHueBottom.addOnChangeListener(changeListener);
+        mSaturationBottom.addOnChangeListener(changeListener);
+        mBrightnessBottom.addOnChangeListener(changeListener);
+        updateModeControls(mEditorState.getValue());
+    }
+
+    /**
+     * Reflect the CURRENT image's spec in the chip row and the inline
+     * colour panel: the checked chip, the shadow toggle state (disabled
+     * while the effective spec is TYPE_NONE — nothing to cast onto) and
+     * the panel expansion with that image's own colours (top group only
+     * for a custom colour, both groups for a custom gradient, collapsed
+     * otherwise; the More/Gradient request keeps it expanded over a
+     * preset colour/gradient). Only reached with mIsUpdatingModeControls
+     * held by the caller, so the programmatic re-checks never run the
+     * change handlers.
+     */
+    private void updateBackgroundControls(EditorState editorState) {
+        if (mToggleBackground == null || mButtonBackgroundShadow == null
+                || mContainerColorPanel == null || editorState == null) {
+            return;
+        }
+        BackgroundSpec backgroundSpec =
+                getBackgroundSpec(editorState, editorState.mCurrentIndex);
+        int type = backgroundSpec.getType();
+        boolean panelVisible = false;
+        boolean bottomVisible = false;
+        switch (type) {
+            case BackgroundSpec.TYPE_COLOR:
+                int top = backgroundSpec.getColorTop();
+                if (top == Color.WHITE) {
+                    mToggleBackground.check(R.id.button_bg_white);
+                } else if (top == Color.RED) {
+                    mToggleBackground.check(R.id.button_bg_red);
+                } else if (top == Color.BLUE) {
+                    mToggleBackground.check(R.id.button_bg_blue);
+                } else if (top == Color.BLACK) {
+                    mToggleBackground.check(R.id.button_bg_black);
+                } else {
+                    // a custom colour has no chip of its own, the panel
+                    // edits it
+                    mToggleBackground.clearChecked();
+                    panelVisible = true;
+                }
+                break;
+            case BackgroundSpec.TYPE_GRADIENT:
+                // a gradient has no chip of its own, the panel edits
+                // BOTH colours (any gradient spec, preset-valued or
+                // custom, opens it)
+                mToggleBackground.clearChecked();
+                panelVisible = true;
+                bottomVisible = true;
+                break;
+            case BackgroundSpec.TYPE_PHOTO:
+                mToggleBackground.check(R.id.button_bg_photo);
+                break;
+            default:
+                mToggleBackground.check(R.id.button_bg_none);
+                break;
+        }
+        if (!panelVisible && mColorPanelRequested
+                && (type == BackgroundSpec.TYPE_COLOR
+                || type == BackgroundSpec.TYPE_GRADIENT)) {
+            // the panel was explicitly requested (More/Gradient chip)
+            // while a PRESET colour/gradient is active: a preset and a
+            // dragged colour of the same value are indistinguishable in
+            // the spec, so the request flag keeps the panel open over the
+            // preset colours
+            panelVisible = true;
+            bottomVisible = type == BackgroundSpec.TYPE_GRADIENT;
+        }
+        if (type == BackgroundSpec.TYPE_NONE
+                || type == BackgroundSpec.TYPE_PHOTO) {
+            // a panel request makes no sense without a colour spec
+            mColorPanelRequested = false;
+        }
+        mButtonBackgroundShadow.setEnabled(type != BackgroundSpec.TYPE_NONE);
+        ((MaterialButton) mButtonBackgroundShadow)
+                .setChecked(backgroundSpec.isShadow()
+                        && type != BackgroundSpec.TYPE_NONE);
+        mContainerColorPanel.setVisibility(panelVisible
+                ? View.VISIBLE : View.GONE);
+        mContainerColorBottom.setVisibility(bottomVisible
+                ? View.VISIBLE : View.GONE);
+        if (panelVisible) {
+            prefillColorPanel(backgroundSpec);
+            updateLiveSwatches();
+        }
+    }
+
+    /**
+     * Apply the tapped chip to the current image's spec (the More/Gradient
+     * chips set or keep a custom spec and expand the inline colour panel;
+     * the photo chip opens the picker), busy-guarded: a rejected tap
+     * re-reflects the chips
+     */
+    private void handleBackgroundChipChecked(int checkedId) {
+        if (mProgressDialog.isWorking()) {
+            updateModeControls(mEditorState.getValue());
+            return;
+        }
+        EditorState editorState = mEditorState.getValue();
+        if (editorState == null) {
+            updateModeControls(editorState);
+            return;
+        }
+        int index = editorState.mCurrentIndex;
+        mColorPanelRequested = checkedId == R.id.button_bg_more
+                || checkedId == R.id.button_bg_gradient_custom;
+        if (checkedId == R.id.button_bg_none) {
+            changeBackgroundSpec(withShadowPreserved(editorState, index,
+                    new BackgroundSpec()));
+        } else if (checkedId == R.id.button_bg_white) {
+            changeBackgroundSpec(withShadowPreserved(editorState, index,
+                    new BackgroundSpec(Color.WHITE)));
+        } else if (checkedId == R.id.button_bg_red) {
+            changeBackgroundSpec(withShadowPreserved(editorState, index,
+                    new BackgroundSpec(Color.RED)));
+        } else if (checkedId == R.id.button_bg_blue) {
+            changeBackgroundSpec(withShadowPreserved(editorState, index,
+                    new BackgroundSpec(Color.BLUE)));
+        } else if (checkedId == R.id.button_bg_black) {
+            changeBackgroundSpec(withShadowPreserved(editorState, index,
+                    new BackgroundSpec(Color.BLACK)));
+        } else if (checkedId == R.id.button_bg_more) {
+            // set/keep a TYPE_COLOR spec, the panel opens with the top
+            // group prefilled from this image's current colour
+            int seed = getBackgroundSpec(editorState, index).getType()
+                    == BackgroundSpec.TYPE_COLOR
+                    ? getBackgroundSpec(editorState, index).getColorTop()
+                    : Color.WHITE;
+            changeBackgroundSpec(withShadowPreserved(editorState, index,
+                    new BackgroundSpec(seed)));
+        } else if (checkedId == R.id.button_bg_gradient_custom) {
+            // set/keep a TYPE_GRADIENT spec, the panel opens with BOTH
+            // groups prefilled from this image's current colours
+            BackgroundSpec current = getBackgroundSpec(editorState, index);
+            BackgroundSpec spec = current.getType()
+                    == BackgroundSpec.TYPE_GRADIENT
+                    ? new BackgroundSpec(current.getColorTop(),
+                    current.getColorBottom())
+                    : new BackgroundSpec(Color.BLUE, Color.WHITE);
+            changeBackgroundSpec(withShadowPreserved(editorState, index, spec));
+        } else if (checkedId == R.id.button_bg_photo) {
+            pickBackgroundPhoto();
+        } else {
+            updateModeControls(editorState);
+        }
+    }
+
+    /**
+     * @return the given spec with the image's current shadow flag carried
+     * over, switching the background kind never resets the shadow choice
+     */
+    private BackgroundSpec withShadowPreserved(EditorState editorState,
+                                               int index, BackgroundSpec spec) {
+        spec.setShadow(getBackgroundSpec(editorState, index).isShadow());
+        return spec;
+    }
+
+    /**
+     * Apply the given spec to the currently displayed image so the result
+     * cache becomes stale and the preview rebuild triggers through the
+     * editor state emission, marking the unsaved change
+     */
+    private void changeBackgroundSpec(BackgroundSpec spec) {
+        if (mProgressDialog.isWorking() || mIsUpdatingModeControls) {
+            updateModeControls(mEditorState.getValue());
+            return;
+        }
+        EditorState editorState = mEditorState.getValue();
+        if (editorState == null) {
+            return;
+        }
+        int index = editorState.mCurrentIndex;
+        if (getBackgroundSpec(editorState, index).equals(spec)) {
+            // nothing changed (e.g. a re-selected preset), re-reflect only
+            updateModeControls(editorState);
+            return;
+        }
+        editorState.mImageEditStates.get(index).setBackgroundSpec(spec);
+        editorState.mHasUnsavedChanges = true;
+        mEditorState.onNext(editorState);
+    }
+
+    private void toggleBackgroundShadow() {
+        if (mProgressDialog.isWorking() || mIsUpdatingModeControls) {
+            updateModeControls(mEditorState.getValue());
+            return;
+        }
+        EditorState editorState = mEditorState.getValue();
+        if (editorState == null) {
+            return;
+        }
+        int index = editorState.mCurrentIndex;
+        BackgroundSpec spec =
+                new BackgroundSpec(getBackgroundSpec(editorState, index));
+        if (spec.getType() == BackgroundSpec.TYPE_NONE) {
+            // nothing to cast onto, the toggle is disabled anyway
+            updateModeControls(editorState);
+            return;
+        }
+        spec.setShadow(!spec.isShadow());
+        changeBackgroundSpec(spec);
+    }
+
+    /**
+     * Colour slider change callback: every user tick updates the swatches
+     * and — during a drag — renders the CURRENT image's preview LIVE
+     * without the progress dialog (latest-wins through the dedicated
+     * RxDisposer key). A change outside a drag is a keyboard change: no
+     * tracking events fire, the new colour commits immediately.
+     * Programmatic prefill ticks are swallowed by the reflection guard.
+     */
+    private void onColorSliderChanged(boolean fromUser) {
+        if (mIsUpdatingModeControls) {
+            return;
+        }
+        updateLiveSwatches();
+        if (!fromUser) {
+            return;
+        }
+        if (mIsDraggingColorSlider) {
+            renderLiveBackgroundPreview();
+        } else {
+            commitColorSliders();
+        }
+    }
+
+    /**
+     * Commit the panel's current colour(s) into the CURRENT image's spec
+     * so the result cache becomes stale and the AUTHORITATIVE rebuild runs
+     * through the editor state emission (busy-guarded progress dialog, the
+     * standard cached-mask pipeline). A rejected commit re-reflects the
+     * sliders from the committed spec.
+     */
+    private void commitColorSliders() {
+        if (mProgressDialog.isWorking() || mIsUpdatingModeControls) {
+            updateModeControls(mEditorState.getValue());
+            return;
+        }
+        EditorState editorState = mEditorState.getValue();
+        if (editorState == null) {
+            return;
+        }
+        changeBackgroundSpec(buildSpecFromSliders(editorState));
+    }
+
+    /**
+     * Build the spec from the panel's current slider positions (rounded
+     * reads, the smooth sliders carry fractional positions) for the
+     * CURRENTLY displayed image: TYPE_GRADIENT with both colours while the
+     * bottom group is visible, TYPE_COLOR with the top colour otherwise.
+     * The image's current shadow flag is carried over.
+     */
+    private BackgroundSpec buildSpecFromSliders(EditorState editorState) {
+        int top = toArgb(mHueTop, mSaturationTop, mBrightnessTop);
+        BackgroundSpec spec;
+        if (mContainerColorBottom != null
+                && mContainerColorBottom.getVisibility() == View.VISIBLE) {
+            int bottom = toArgb(mHueBottom, mSaturationBottom,
+                    mBrightnessBottom);
+            spec = new BackgroundSpec(top, bottom);
+        } else {
+            spec = new BackgroundSpec(top);
+        }
+        return withShadowPreserved(editorState, editorState.mCurrentIndex, spec);
+    }
+
+    /**
+     * Render the CURRENT image's preview LIVE during a colour drag, at the
+     * preview resolution WITHOUT the progress dialog: the dedicated
+     * "liveBackgroundPreview" RxDisposer key disposes the in-flight render
+     * on the next tick (latest-wins throttling for free, at most one
+     * render running plus one queued on the weight-5 pool). Ticks arriving
+     * while another pipeline is busy are skipped silently. The live path
+     * ONLY swaps the displayed bitmap — the ResultCache and the compare
+     * source keep their ownership, the stop-tracking commit supersedes the
+     * live bitmap through the existing cache-miss prepareResult path. A
+     * failed live render is swallowed and logged (a background photo
+     * decode failure for example), the commit surfaces real errors
+     * through the normal path.
+     */
+    private void renderLiveBackgroundPreview() {
+        EditorState editorState = mEditorState.getValue();
+        if (editorState == null) {
+            return;
+        }
+        int index = editorState.mCurrentIndex;
+        if (index >= editorState.mUris.size()
+                || !Boolean.TRUE.equals(
+                editorState.mImageEditStates.get(index).getHasPerson())) {
+            // no person on this image: the committed rebuild keeps the
+            // original preview too (the buildResult no-person branch),
+            // nothing to recolour
+            return;
+        }
+        Uri uri = Uri.parse(editorState.mUris.get(index));
+        BackgroundSpec spec = buildSpecFromSliders(editorState);
+        mRxDisposer.add("liveBackgroundPreview", Single.fromCallable(() -> {
+                    Bitmap preview = mImageHelper.decodeDownscaledBitmap(uri,
+                            PREVIEW_MAX_DIM);
+                    try {
+                        // the mask is engine-cached by the image index, the
+                        // live ticks reuse it instead of re-running the
+                        // inference
+                        PersonSegMask mask = mPersonSegEngine.getMask(index,
+                                preview);
+                        return mPersonSegEngine.replaceBackground(preview,
+                                mask, spec);
+                    } finally {
+                        preview.recycle();
+                    }
+                })
+                .subscribeOn(Schedulers.from(mExecutorService))
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe((result, throwable) -> {
+                    if (mProgressDialog.isWorking()) {
+                        // a real pipeline started meanwhile (the stop
+                        // commit or a save): the live result is stale
+                        if (result != null) {
+                            result.recycle();
+                        }
+                        return;
+                    }
+                    if (throwable != null || result == null) {
+                        // swallow + log, the commit surfaces real errors
+                        if (throwable != null) {
+                            mLogger.e(TAG, "Live background preview failed: "
+                                    + throwable.getMessage(), throwable);
+                        }
+                        return;
+                    }
+                    swapLiveDisplay(result);
+                }));
+    }
+
+    /**
+     * Swap the displayed bitmap for the live-rendered one, recycling the
+     * replaced bitmap exactly like {@link #showResult(Bitmap)} does. The
+     * ResultCache and the compare source are NOT touched: their bitmaps
+     * stay owned where they are, the next prepareResult delivery
+     * supersedes the live bitmap through showResult's recycle path.
+     */
+    private void swapLiveDisplay(Bitmap result) {
+        if (mDisplayBitmap != null && mDisplayBitmap != result) {
+            mDisplayBitmap.recycle();
+        }
+        mDisplayBitmap = result;
+        if (mZoomPanController != null) {
+            // the controller owns the display swap (fit/zoom matrix)
+            mZoomPanController.onNewBitmap(result);
+        }
+    }
+
+    /**
+     * Paint the panel swatches from the sliders' current positions
+     * (rounded reads) so they show the live colour(s) during the drag
+     */
+    private void updateLiveSwatches() {
+        if (mSwatchColorTop == null) {
+            return;
+        }
+        mSwatchColorTop.setBackgroundColor(
+                toArgb(mHueTop, mSaturationTop, mBrightnessTop));
+        if (mContainerColorBottom != null
+                && mContainerColorBottom.getVisibility() == View.VISIBLE) {
+            mSwatchColorBottom.setBackgroundColor(
+                    toArgb(mHueBottom, mSaturationBottom, mBrightnessBottom));
+        }
+    }
+
+    /**
+     * Seed the panel sliders from the given spec: the top group always,
+     * the bottom group's sliders are set regardless of the group's
+     * visibility (a no-op while hidden, correct the moment the gradient
+     * group expands)
+     */
+    private void prefillColorPanel(BackgroundSpec backgroundSpec) {
+        prefillSlider(backgroundSpec.getColorTop(),
+                mHueTop, mSaturationTop, mBrightnessTop);
+        prefillSlider(backgroundSpec.getColorBottom(),
+                mHueBottom, mSaturationBottom, mBrightnessBottom);
+    }
+
+    /**
+     * Set one colour's sliders from the given ARGB colour, the fractional
+     * HSV positions are set as-is (fine on the continuous sliders), the
+     * rounding happens on read
+     */
+    private static void prefillSlider(int color, Slider hue,
+                                      Slider saturation, Slider brightness) {
+        float[] hsv = new float[3];
+        Color.colorToHSV(color, hsv);
+        hue.setValue(hsv[0]);
+        saturation.setValue(hsv[1] * 100f);
+        brightness.setValue(hsv[2] * 100f);
+    }
+
+    /**
+     * Convert one colour's slider positions (continuous, fractional) into
+     * an ARGB int, the positions are rounded HERE so the produced colour
+     * stays integer and deterministic (the live swatches, the live preview
+     * and the committed spec all read the same values)
+     */
+    private static int toArgb(Slider hue, Slider saturation,
+                              Slider brightness) {
+        float[] hsv = new float[3];
+        hsv[0] = Math.round(hue.getValue());
+        hsv[1] = Math.round(saturation.getValue()) / 100f;
+        hsv[2] = Math.round(brightness.getValue()) / 100f;
+        return Color.HSVToColor(hsv);
+    }
+
+    /**
+     * Open the system image picker for the background photo (single pick,
+     * the AIDetectPage in-page picker pattern), a busy-guarded no-op while
+     * a pipeline is running
+     */
+    private void pickBackgroundPhoto() {
+        if (mProgressDialog.isWorking()) {
+            updateModeControls(mEditorState.getValue());
+            return;
+        }
+        Activity activity = mNavigator.getActivity();
+        Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+        intent.setType("image/*");
+        activity.startActivityForResult(intent, REQUEST_PICK_BACKGROUND);
+    }
+
+    /**
+     * @return the first picked uri of the picker result, or null when the
+     * pick yielded nothing
+     */
+    private static Uri firstPickedUri(Intent data) {
+        if (data == null) {
+            return null;
+        }
+        ClipData clipData = data.getClipData();
+        if (clipData != null && clipData.getItemCount() > 0) {
+            return clipData.getItemAt(0).getUri();
+        }
+        return data.getData();
+    }
+
+    /**
+     * Copy the picked background photo to a private cache file ON THE
+     * EXECUTOR (the content uri grant is ephemeral), the copy is a cheap
+     * byte copy so the busy-guard progress dialog stays for its whole
+     * lifetime. The spec swap happens on the MAIN thread only after the
+     * copy succeeded (the onImageSegmented pattern), a failure keeps the
+     * current spec and reverts the chips.
+     */
+    private void startBackgroundPhotoCopy(Activity activity, Uri pickedUri) {
+        if (mProgressDialog.isWorking()) {
+            updateModeControls(mEditorState.getValue());
+            return;
+        }
+        mProgressDialog.show(false, 0,
+                activity.getString(R.string.loading_image));
+        mRxDisposer.add("pickBackgroundPhoto", Single.fromCallable(() ->
+                        mFileHelper.copySourceToTempFile(
+                                BACKGROUND_PHOTO_PREFIX
+                                        + System.currentTimeMillis() + ".jpg",
+                                pickedUri))
+                .subscribeOn(Schedulers.from(mExecutorService))
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe((copiedFile, throwable) -> {
+                    mProgressDialog.hide();
+                    if (mIsUpdatingModeControls) {
+                        return;
+                    }
+                    if (throwable != null || copiedFile == null) {
+                        // a failed copy must not crash: keep the current
+                        // spec, the chips revert to it
+                        if (throwable != null) {
+                            mLogger.e(TAG, throwable.getMessage(), throwable);
+                        }
+                        Toast.makeText(activity,
+                                R.string.failed_to_load_image,
+                                Toast.LENGTH_LONG).show();
+                        updateModeControls(mEditorState.getValue());
+                        return;
+                    }
+                    onBackgroundPhotoCopied(copiedFile);
+                }));
+    }
+
+    /**
+     * Swap the copied background photo file into the CURRENT image's spec
+     * on the main thread (after the copy succeeded) and re-emit the editor
+     * state, the preview rebuild flows through the display pipeline
+     */
+    private void onBackgroundPhotoCopied(File copiedFile) {
+        EditorState editorState = mEditorState.getValue();
+        if (editorState == null) {
+            copiedFile.delete();
+            return;
+        }
+        int index = editorState.mCurrentIndex;
+        BackgroundSpec spec = new BackgroundSpec(
+                Uri.fromFile(copiedFile).toString());
+        spec.setShadow(getBackgroundSpec(editorState, index).isShadow());
+        editorState.mImageEditStates.get(index).setBackgroundSpec(spec);
+        editorState.mHasUnsavedChanges = true;
+        if (mSessionSourceFiles == null) {
+            // belt-and-braces against a deserialized instance (the list
+            // is normally re-initialized in provideComponent)
+            mSessionSourceFiles = new ArrayList<>();
+        }
+        mSessionSourceFiles.add(copiedFile);
+        mEditorState.onNext(editorState);
     }
 
     private NavBackPressResult handleBack() {
@@ -1034,9 +1803,14 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
     }
 
     /**
-     * Save the image at the given index to the gallery in the configured mode.
-     * The person mask is computed at the full resolution (never serialized,
-     * always rebuilt). Runs on a background thread.
+     * Save the image at the given index to the gallery in the configured
+     * mode. The person mask is computed at the full resolution (never
+     * serialized, always rebuilt). The remove mode saves a transparent PNG
+     * only when the effective background spec is TYPE_NONE, an opaque
+     * background (colour, gradient, photo, issue #36) saves a JPEG — a
+     * failed background photo decode surfaces as the failed save status
+     * through the catch below, never as a black image. Runs on a
+     * background thread.
      */
     @SuppressLint("MissingPermission")
     private SaveResult saveImageTask(EditorState editorState, int index) {
@@ -1049,6 +1823,9 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
                 return saveResult;
             }
             int mode = getImageMode(editorState, index);
+            BackgroundSpec backgroundSpec = getBackgroundSpec(editorState, index);
+            boolean isPng = mode == MODE_REMOVE_BACKGROUND
+                    && backgroundSpec.getType() == BackgroundSpec.TYPE_NONE;
             Bitmap fullBitmap = mImageHelper.decodeFullBitmap(uri);
             Bitmap resultBitmap = null;
             try {
@@ -1060,18 +1837,24 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
                         saveResult.mStatus = SaveResult.STATUS_NO_PERSON;
                         return saveResult;
                     }
-                    resultBitmap = mode == MODE_REMOVE_BACKGROUND
-                            ? mPersonSegEngine.removeBackground(fullBitmap, mask)
-                            : mPersonSegEngine.blurBackground(fullBitmap, mask,
-                            new BlurConfig(BlurConfig.SHAPE_ELLIPSE,
-                                    getImageStrength(editorState, index)), 1f);
+                    if (mode == MODE_REMOVE_BACKGROUND) {
+                        resultBitmap = backgroundSpec.getType()
+                                == BackgroundSpec.TYPE_NONE
+                                ? mPersonSegEngine.removeBackground(fullBitmap, mask)
+                                : mPersonSegEngine.replaceBackground(fullBitmap,
+                                mask, backgroundSpec);
+                    } else {
+                        resultBitmap = mPersonSegEngine.blurBackground(fullBitmap,
+                                mask, new BlurConfig(BlurConfig.SHAPE_ELLIPSE,
+                                        getImageStrength(editorState, index)), 1f);
+                    }
                 } finally {
                     mask.release();
                 }
-                String title = buildSavedImageTitle(index, mode);
+                String title = buildSavedImageTitle(index, isPng);
                 String stringUrl = mMediaHelper.insertImage(resultBitmap, title, title,
-                        mode == MODE_REMOVE_BACKGROUND
-                                ? Bitmap.CompressFormat.PNG : Bitmap.CompressFormat.JPEG,
+                        isPng ? Bitmap.CompressFormat.PNG
+                                : Bitmap.CompressFormat.JPEG,
                         mSettingsSharedPreferences.getSaveQuality());
                 if (stringUrl == null) {
                     saveResult.mStatus = SaveResult.STATUS_FAILED;
@@ -1092,13 +1875,14 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
     }
 
     /**
-     * @return the gallery file title of the saved image, the extension follows
-     * the mode (transparent PNG in the remove mode) so the media store stores
-     * the alpha channel with the matching mime
+     * @return the gallery file title of the saved image, the extension
+     * follows the mode AND the effective background spec (transparent PNG
+     * only for the remove mode over TYPE_NONE, JPEG otherwise) so the
+     * media store stores the alpha channel with the matching mime
      */
-    private String buildSavedImageTitle(int index, int mode) {
+    private String buildSavedImageTitle(int index, boolean isPng) {
         return "portrait_" + (index + 1) + "_" + System.currentTimeMillis()
-                + (mode == MODE_REMOVE_BACKGROUND ? ".png" : ".jpg");
+                + (isPng ? ".png" : ".jpg");
     }
 
     private void showSaveSummary(Activity activity, int total) {
@@ -1154,7 +1938,7 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
     private void proceedShareImage(Activity activity) {
         EditorState editorState = mEditorState.getValue();
         int index = editorState.mCurrentIndex;
-        int mode = getImageMode(editorState, index);
+        boolean isPng = isTransparentRemoveMode(editorState, index);
         mProgressDialog.show(false, 0, activity.getString(R.string.preparing_share));
         mRxDisposer.add("shareImage", Single.fromCallable(() ->
                         buildShareFile(editorState, index))
@@ -1169,21 +1953,36 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
                         mLastShareFile = file;
                         UiUtils.shareFile(activity, file,
                                 activity.getString(R.string.share),
-                                mode == MODE_REMOVE_BACKGROUND ? "image/png" : "image/jpeg");
+                                isPng ? "image/png" : "image/jpeg");
                     }
                 }));
     }
 
     /**
+     * @return true when the remove mode of the image at the given index
+     * stays fully transparent (no opaque background spec set, issue #36),
+     * i.e. the export format is the transparent PNG
+     */
+    private boolean isTransparentRemoveMode(EditorState editorState, int index) {
+        return getImageMode(editorState, index) == MODE_REMOVE_BACKGROUND
+                && getBackgroundSpec(editorState, index).getType()
+                == BackgroundSpec.TYPE_NONE;
+    }
+
+    /**
      * Composite the currently displayed image at the full resolution and write
      * it to a temp file to be shared (JPEG in the blur mode, transparent PNG in
-     * the remove mode). A no-person image shares the original. Runs on a
-     * background thread.
+     * the remove mode over TYPE_NONE, JPEG over an opaque background — issue
+     * #36). A no-person image shares the original. Runs on a background
+     * thread.
      */
     private File buildShareFile(EditorState editorState, int index) {
         Uri uri = Uri.parse(editorState.mUris.get(index));
         ImageEditState imageEditState = editorState.mImageEditStates.get(index);
-        boolean isPng = getImageMode(editorState, index) == MODE_REMOVE_BACKGROUND;
+        int mode = getImageMode(editorState, index);
+        BackgroundSpec backgroundSpec = getBackgroundSpec(editorState, index);
+        boolean isPng = mode == MODE_REMOVE_BACKGROUND
+                && backgroundSpec.getType() == BackgroundSpec.TYPE_NONE;
         try {
             Bitmap fullBitmap = mImageHelper.decodeFullBitmap(uri);
             Bitmap resultBitmap = null;
@@ -1194,11 +1993,17 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
                     PersonSegMask mask = mPersonSegEngine.computeMask(fullBitmap);
                     try {
                         if (mPersonSegEngine.hasPerson(mask)) {
-                            resultBitmap = isPng
-                                    ? mPersonSegEngine.removeBackground(fullBitmap, mask)
-                                    : mPersonSegEngine.blurBackground(fullBitmap, mask,
-                                    new BlurConfig(BlurConfig.SHAPE_ELLIPSE,
-                                            getImageStrength(editorState, index)), 1f);
+                            if (mode == MODE_REMOVE_BACKGROUND) {
+                                resultBitmap = backgroundSpec.getType()
+                                        == BackgroundSpec.TYPE_NONE
+                                        ? mPersonSegEngine.removeBackground(fullBitmap, mask)
+                                        : mPersonSegEngine.replaceBackground(fullBitmap,
+                                        mask, backgroundSpec);
+                            } else {
+                                resultBitmap = mPersonSegEngine.blurBackground(fullBitmap,
+                                        mask, new BlurConfig(BlurConfig.SHAPE_ELLIPSE,
+                                                getImageStrength(editorState, index)), 1f);
+                            }
                             bitmapToShare = resultBitmap;
                         }
                     } finally {

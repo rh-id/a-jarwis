@@ -13,10 +13,10 @@ import org.opencv.core.Mat;
 import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.io.IOException;
 import java.util.concurrent.ConcurrentHashMap;
 
+import m.co.rh.id.a_jarwis.ml_engine.model.BackgroundSpec;
 import m.co.rh.id.a_jarwis.ml_engine.model.BlurConfig;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.MLEngineInstance.ModelType;
 import m.co.rh.id.alogger.ILogger;
@@ -49,6 +49,7 @@ public class PersonSegEngine implements ProviderDisposable {
 
     private final ILogger mLogger;
     private final ProviderValue<MLEngineInstance> mMLEngine;
+    private final ProviderValue<BackgroundComposer> mComposer;
     /**
      * Lazy mask cache keyed by an opaque cache key (e.g. an image index of an
      * editor batch), a key without a cached entry is segmented on first
@@ -60,6 +61,7 @@ public class PersonSegEngine implements ProviderDisposable {
     public PersonSegEngine(Provider provider) {
         mLogger = provider.get(ILogger.class);
         mMLEngine = provider.lazyGet(MLEngineInstance.class);
+        mComposer = provider.lazyGet(BackgroundComposer.class);
         mMaskCache = new ConcurrentHashMap<>();
     }
 
@@ -244,13 +246,54 @@ public class PersonSegEngine implements ProviderDisposable {
     }
 
     /**
+     * Process the bitmap by compositing the person over the background
+     * layer described by the given spec, the background replace path of
+     * the portrait editor's remove mode (issue #36): identical effects to
+     * the existing remove-mode compositing, with a fused background base
+     * layer (solid colour, gradient, custom photo, optional subject shadow
+     * — see {@link BackgroundComposer#buildBase}) drawn beneath the person
+     * instead of the empty transparent base.
+     *
+     * @param originalBitmap bitmap to be processed, never recycled by this
+     *                       method
+     * @param mask           person mask created by computeMask or getMask
+     *                       of the same bitmap, must match the bitmap
+     *                       dimensions, this method does not release the
+     *                       mask
+     * @param spec           the background specification
+     * @return a copy of the originalBitmap with the person kept over the
+     * spec's background layer (ARGB_8888); for a
+     * {@link BackgroundSpec#TYPE_NONE} spec identical to
+     * {@link #removeBackground(Bitmap, PersonSegMask)} (transparent
+     * background)
+     * @throws IOException when a TYPE_PHOTO spec's photo file cannot be
+     *         read or decoded
+     */
+    public Bitmap replaceBackground(Bitmap originalBitmap, PersonSegMask mask,
+                                    BackgroundSpec spec) throws IOException {
+        checkMask(mask.mMask, originalBitmap);
+        Bitmap fusedBase = mComposer.get().buildBase(
+                originalBitmap.getWidth(), originalBitmap.getHeight(),
+                mask.mMask, spec);
+        try {
+            return compositeMaskedPerson(originalBitmap, fusedBase,
+                    mask.mMask);
+        } finally {
+            if (fusedBase != null) {
+                fusedBase.recycle();
+            }
+        }
+    }
+
+    /**
      * Composite the person region of the originalBitmap (its pixels multiplied
      * by the mask alpha) over the given base layer: a blurred background copy
-     * for the blur mode, or nothing for the transparent remove mode.
+     * for the blur mode, a fused background base layer for the replace mode,
+     * or nothing for the transparent remove mode.
      */
     private static Bitmap compositeMaskedPerson(Bitmap originalBitmap,
                                                 Bitmap baseBitmap, Mat mask) {
-        Bitmap maskBitmap = toMaskBitmap(mask);
+        Bitmap maskBitmap = BackgroundComposer.toMaskBitmap(mask);
         try {
             Bitmap result = Bitmap.createBitmap(originalBitmap.getWidth(),
                     originalBitmap.getHeight(), Bitmap.Config.ARGB_8888);
@@ -315,44 +358,6 @@ public class PersonSegEngine implements ProviderDisposable {
             return result;
         } finally {
             blurred.release();
-        }
-    }
-
-    /**
-     * Convert the CV_8U single channel mask to a white ARGB_8888 bitmap with the
-     * mask value as alpha channel, ready to be drawn as a Porter-Duff mask.
-     * matToBitmap supports the verified CV_8UC4 &lt;-&gt; ARGB_8888 pair, so the
-     * single channel mask is merged into an RGBA Mat first. All four merged
-     * channels are the mask itself (RGB = alpha = mask value): Android
-     * ARGB_8888 bitmaps are premultiplied by default and matToBitmap copies
-     * the Mat bytes straight into that premultiplied storage, so merging
-     * constant white would produce INVALID premultiplied data (RGB=255 under
-     * alpha=0) which the framework composites as full white on every pixel
-     * of the draw rect. RGB = alpha is exactly the valid premultiplied
-     * representation of white with the mask opacity: it contributes white at
-     * alpha strength and nothing where the mask is 0.
-     */
-    private static Bitmap toMaskBitmap(Mat mask) {
-        int width = mask.cols();
-        int height = mask.rows();
-        Mat rgba = new Mat();
-        try {
-            // every list handed to an org.opencv API must be a real
-            // java.util.ArrayList instance (see EfficientSamProcessor: the
-            // OpenCV 5 JNI list handling aborts under CheckJNI on an
-            // Arrays.asList view)
-            List<Mat> rgbaChannels = new ArrayList<>();
-            rgbaChannels.add(mask);
-            rgbaChannels.add(mask);
-            rgbaChannels.add(mask);
-            rgbaChannels.add(mask);
-            Core.merge(rgbaChannels, rgba);
-            Bitmap maskBitmap = Bitmap.createBitmap(width, height,
-                    Bitmap.Config.ARGB_8888);
-            Utils.matToBitmap(rgba, maskBitmap);
-            return maskBitmap;
-        } finally {
-            rgba.release();
         }
     }
 

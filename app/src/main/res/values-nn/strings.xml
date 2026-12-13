@@ -124,4 +124,19 @@
     <string name="photo_restore_full_res_upscale_progress">Oppskalering i full oppløysing…</string>
     <string name="photo_restore_error_upscale_failed">Klarte ikkje oppskalere</string>
     <string name="editor_hold_to_compare">Hald inne for å sjå originalen</string>
+    <string name="background">Bakgrunn</string>
+    <string name="background_none">Ingen</string>
+    <string name="background_white">Kvit</string>
+    <string name="background_red">Raud</string>
+    <string name="background_blue">Blå</string>
+    <string name="background_black">Svart</string>
+    <string name="background_more_colors">Meir…</string>
+    <string name="background_gradient_custom">Gradient…</string>
+    <string name="background_photo">Bilete</string>
+    <string name="background_shadow">Skuggje</string>
+    <string name="color_hue">Fargetone</string>
+    <string name="color_saturation">Metning</string>
+    <string name="color_brightness">Lysstyrke</string>
+    <string name="color_top">Farge øvst</string>
+    <string name="color_bottom">Farge nedst</string>
 </resources>
