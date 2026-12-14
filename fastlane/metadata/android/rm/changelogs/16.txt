@@ -1,0 +1,13 @@
+Release 2.4.0+16
+
+Novitads:
+* Il nov editor Foto d'identitad: plazzament automatic dal chau, grondezzas predefinidas e persunalisadas e in fog da stampar cun pliras copias — cun controll da la grondezza e da l'inclinaziun dal chau e ina admoniziun sch'i na vegn chattà nagun fatsch
+* Sustituziun dal fund cun ina colur unitara, in gradient persunalisà u ina fotografia, pluss ina sumbriva facultativa
+* Zoom en ils otg editors: strangular per ingrandir, mover cun dus dets, cliccar dua giadas per resetar e tegnair premì per cumparegliar cun l'original
+* Nova opziun „Telechargiar models mo sur Wi-Fi" en Storage, ultra ina opziun per la qualitad da la maletg (JPEG) e ina notificaziun che las metadata (EXIF) vegnan allontanadas cur ch'ina copia vegn memorisada en l'album Pictures/Jarwis
+* Ils nums da visualisaziun dals models e las etichetas da la pagina Storage èn ussa traducids
+* Nova acziun „Applitgar a tut ils maletgs" en ils editors Sfumar la ftgna e Censurar ils codes QR: copia la furma e l'intensitad da la sfumatura actuala sin cada maletg dal grupp
+
+Midadas:
+* Lantschada pli svelta: l'inizialisaziun dad OpenCV e las verificaziuns dals models sin las tessas da l'ensaina na bloccan plù il thread principal, e models ONNX che na pon betg vegnir legids failschan ussa immediatamain
+* L'authorisaziun da memorisaziun vegn dumandada mo sin Android 9 (API 28) e pli vegl; correcziuns per l'orientaziun EXIF, la purificaziun da files temporaneas, in crash tar la selecziun d'in stil en l'editor da transferenza da stil e las titlas da galeria da Radiera magica e Photo Restore cun l'aggiunta da .jpg; dependenzas nunutilisadas e code mort allontanads, la lista da Play Store renovada per tutas 11 linguas e ulteriuras pitschnas correcziuns

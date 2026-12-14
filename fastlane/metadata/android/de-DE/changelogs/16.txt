@@ -1,0 +1,13 @@
+Release 2.4.0+16
+
+Neue Funktionen:
+* Neuer Passfoto-Editor: automatische Platzierung des Kopfes, vorgegebene und benutzerdefinierte Größen sowie ein Print-Sheet mit mehreren Abzügen — mit Prüfung von Kopfgröße und Neigung und einer Warnung, wenn kein Gesicht erkannt wird
+* Hintergrundersatz mit einer einfarbigen Fläche, einem benutzerdefinierten Farbverlauf oder einem Foto, plus optionaler Schlagschatten
+* Editor-Zoom in allen acht Editoren: Zoomen mit zwei Fingern, Verschieben mit zwei Fingern, Doppeltippen zum Zurücksetzen und Halten zum Vergleich mit dem Original
+* Neue Einstellung „Modelle nur über WLAN herunterladen" in Storage, dazu eine Einstellung für die Bildqualität (JPEG) und ein Hinweis, dass Metadaten (EXIF) beim Speichern in das Album Pictures/Jarwis entfernt werden
+* Modellnamen und Beschriftungen der Storage-Seite sind jetzt lokalisiert
+* Neue Aktion „Auf alle Bilder anwenden" in den Editoren Gesicht weichzeichnen und QR-Codes zensieren: kopiert die aktuelle Unschärfeform und -stärke auf jedes Bild im Stapel
+
+Änderungen:
+* Schnellerer Start: OpenCV-Initialisierung und Modellprüfungen der Startkacheln laufen jetzt neben dem Hauptthread, und nicht parsebare ONNX-Modelle schlagen sofort fehl
+* Speicherberechtigung wird nur noch unter Android 9 (API 28) und niedriger angefragt; Korrekturen für EXIF-Ausrichtung, temporäre Dateien, einen Absturz bei der Stilauswahl im Stiltransfer-Editor und .jpg-Titel für Magischer Radierer und Photo Restore in der Galerie; ungenutzte Abhängigkeiten und toter Code entfernt, Play Store-Eintrag für alle 11 Sprachen aktualisiert und weitere kleine Korrekturen

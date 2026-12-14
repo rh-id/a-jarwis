@@ -1,0 +1,13 @@
+Release 2.4.0+16
+
+Nýjar aðgerðir:
+* Nýr ritill fyrir ID-myndir: sjálfkrafa staðsetning höfuðs, forstilltar og sérsniðnar stærðir og prentblað með mörgum eintökum — með athugun á stærð og halla höfuðs og viðvörun ef engu andliti er fundið
+* Skipti á bakgrunni með einsliti, sérsniðnu litaskíli eða mynd, auk valfrjáls skugga
+* Aðdráttur í öllum átta ritlunum: klípa til að draga að, tveggja fingra hreyfing, tvöfaldur smellur til að endurstilla og halda inni til að bera saman við upprunalegu myndina
+* Ný stilling „Niðurhala líkönum aðeins yfir Wi-Fi" í Storage, auk stillingar fyrir myndgæði (JPEG) og tilkynningar að lýsigögn (EXIF) séu fjarlægð þegar mynd er vistuð í albúmið Pictures/Jarwis
+* Birtingarheiti módelanna og merkingar á Storage-síðunni eru nú þýdd
+* Ný aðgerð „Beita á allar myndir" í ritlunum Móða andlit og Fela QR-kóða: koppar núverandi móðunarform og styrk á hverja mynd í hópnum
+
+Breytingar:
+* Hraðari ræsing: OpenCV-frumstilling og líkanakannanir á heimasíðunni hafa verið færðar af aðalþræðinum, og ólesanleg ONNX-líkön mistakast nú strax
+* Geymsluheimild er aðeins óskað eftir á Android 9 (API 28) og eldri; lagfæringar á EXIF-stefnu, hreinsun tímabundinna skráa, hruni þegar stíll er valinn í stílaflutningsritlinum og titlum Galdraeyðara og Photo Restore í myndasafni með .jpg viðskeyti; ónotuðum háðum og dauðum kóða eytt, Play Store-skráning endurnýjuð fyrir allar 11 tungurnar og fleiri smálagfæringar

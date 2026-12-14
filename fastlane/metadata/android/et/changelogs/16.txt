@@ -1,0 +1,13 @@
+Release 2.4.0+16
+
+Uued funktsioonid:
+* Uus ID-foto redaktor: pea automaatne paigutus, eelseadistatud ja kohandatud suurused ning mitme koopiaga trükileht — pea suuruse ja kalde kontrolli ning hoiatus, kui nägu ei tuvastata
+* Tausta asendamine ühevärvuse, kohandatud gradienti või fotoga, lisaks valikuline varjund
+* Redaktori suumimine kõigis kaheksas redaktoris: suumimine kahe sõrmega, liigutamine kahe sõrmega, topeltklõps lähtestamiseks ja allhoidmine algupärasega võrdlemiseks
+* Uus seade „Laadi mudelid alla ainult Wi-Fi kaudu" jaotises Storage, samuti pildikvaliteedi (JPEG) seade ja teade, et metaandmed (EXIF) eemaldatakse salvestamisel albumisse Pictures/Jarwis
+* Mudelite kuvanimed ja Storage-lehe sildid on nüüd lokaalsed
+* Uus toiming „Rakenda kõigile piltidele" redaktorites Näo hägustamine ja Peida QR-koodid: kopeerib praeguse hägustuse kuju ja tugevuse kõigile piltidele partiis
+
+Muudatused:
+* Kiirem käivitamine: OpenCV initsialiseerimine ja avamenüü mudelikontrollid ei blokeeri enam põhilõime, ning loetamatud ONNX-mudelid tuvastatakse kohe
+* Salvestusluba küsitakse ainult Android 9-l (API 28) ja vanematel seadmetel; parandused EXIF-orientatsioonile, ajutistele failidele, stiilipaani valimise kokkujooksmisele stiilieditoris ja Võlukustutaja ning Photo Restore galeriipealkirjadele .jpg lisamisele; eemaldatud kasutamata sõltuvused ja surnud kood, Play Store'i kirjeldus uuendatud kõigis 11 keeles ja muud väikesed parandused

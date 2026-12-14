@@ -1,0 +1,13 @@
+Release 2.4.0+16
+
+Nouveautés:
+* Nouvel éditeur Photo d'identité : placement automatique de la tête, tailles prédéfinies et personnalisées et une planche d'impression avec plusieurs exemplaires — contrôle de la taille et de l'inclinaison de la tête et avertissement lorsqu'aucun visage n'est détecté
+* Remplacement de l'arrière-plan par une couleur unie, un dégradé personnalisé ou une photo, avec une ombre portée optionnelle
+* Zoom dans les huit éditeurs : pincer pour zoomer, glisser à deux doigts, toucher deux fois pour réinitialiser et maintenir pour comparer avec l'original
+* Nouveau paramètre « Télécharger les modèles uniquement en Wi-Fi » dans Storage, ainsi qu'un paramètre de qualité d'image (JPEG) et un avis indiquant que les métadonnées (EXIF) sont supprimées lors de l'enregistrement dans l'album Pictures/Jarwis
+* Les noms affichés des modèles et les libellés de la page Storage sont désormais traduits
+* Nouvelle action « Appliquer à toutes les images » dans les éditeurs Flouter le visage et Censurer les codes QR : copie la forme et l'intensité du flou actuelles sur toutes les images du lot
+
+Modifications:
+* Démarrage plus rapide : l'initialisation d'OpenCV et les vérifications des modèles des tuiles d'accueil ne bloquent plus le thread principal, et les modèles ONNX illisibles échouent immédiatement
+* L'autorisation de stockage n'est plus demandée que sur Android 9 (API 28) et versions antérieures ; corrections de l'orientation EXIF, du nettoyage des fichiers temporaires, d'un plantage lors de la sélection d'un style dans l'éditeur de transfert de style et des titres de galerie « Gomme magique » et « Photo Restore » avec l'ajout de .jpg ; dépendances inutilisées et code mort supprimés, fiche Play Store actualisée pour les 11 langues et autres petites corrections

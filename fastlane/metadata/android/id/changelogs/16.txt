@@ -1,0 +1,13 @@
+Release 2.4.0+16
+
+Fitur:
+* Editor Foto ID baru: penempatan kepala otomatis, ukuran bawaan dan kustom, serta lembar cetak dengan beberapa salinan — dengan pemeriksaan ukuran dan kemiringan kepala serta peringatan jika tidak ada wajah terdeteksi
+* Penggantian latar belakang dengan warna solid, gradasi kustom, atau foto, plus bayangan jatuh opsional
+* Zoom editor di semua delapan editor: cubit untuk zoom, geser dua jari, ketuk dua kali untuk mengatur ulang, dan tahan untuk membandingkan dengan gambar asli
+* Pengaturan baru "Unduh model hanya melalui Wi-Fi" di Storage, serta pengaturan kualitas gambar (JPEG) dan pemberitahuan bahwa metadata (EXIF) dihapus saat menyimpan ke album Pictures/Jarwis
+* Nama tampilan model dan label halaman Storage kini diterjemahkan
+* Aksi baru "Terapkan ke semua gambar" di editor Buramkan Wajah dan Sensor Kode QR: menyalin bentuk dan kekuatan blur saat ini ke setiap gambar dalam kumpulan
+
+Perubahan:
+* Startup lebih cepat: inisialisasi OpenCV dan pemeriksaan model pada ubin beranda tidak lagi memblokir thread utama, dan model ONNX yang tidak dapat diurai langsung gagal
+* Izin penyimpanan hanya diminta di Android 9 (API 28) ke bawah; perbaikan orientasi EXIF, pembersihan file sementara, crash saat memilih gaya di editor transfer gaya, dan judul galeri Penghapus Ajaib serta Photo Restore dengan tambahan .jpg; dependensi tak terpakai dan kode mati dihapus, daftar Play Store diperbarui untuk semua 11 bahasa, serta perbaikan kecil lainnya

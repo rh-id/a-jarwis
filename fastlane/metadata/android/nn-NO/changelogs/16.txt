@@ -1,0 +1,13 @@
+Release 2.4.0+16
+
+Nye funksjonar:
+* Ny Passfoto-redigerar: automatisk plassering av hovudet, førehandsdefinerte og tilpassa storleikar og eit utskriftsark med fleire kopiar — med kontroll av hovudstorleik og helning og ein åtvaring når det ikkje blir oppdaga noko andlet
+* Bakgrunnsskifte med ei einsfarga flate, ein tilpassa gradient eller eit bilete, pluss ein valfri skugge
+* Zoom i alle åtte redigerarane: knip for å zoome, panorér med to fingrar, dobbelttrykk for å nullstille og hald inne for å samanlikne med originalen
+* Ny innstilling «Last ned modellar berre via Wi-Fi» i Storage, samt ei innstilling for bildekvalitet (JPEG) og ein melding om at metadata (EXIF) blir fjerna ved lagring i albumet Pictures/Jarwis
+* Visningsnamna til modellane og etikettane på Storage-sida er no omsette
+* Ny handling «Bruk på alle bilete» i redigerarane Uklargjer ansikt og Sensurer QR-kodar: kopierer gjeldande uklarform og -styrke til kvart bilete i gruppa
+
+Endringar:
+* Raskare oppstart: OpenCV-initialisering og modellkontrollar på heimefliser køyrer ikkje lenger på hovudtråden, og ONNX-modellar som ikkje kan lesast, feilar no umiddelbart
+* Lagringstilgang blir berre spurt om på Android 9 (API 28) og lågare; rettingar for EXIF-orientering, opprydding av mellombels filer, eit krasj ved val av stil i stiloverføringsredigeraren og .jpg til gallerititlane til Magisk viskeler og Photo Restore; fjerna ubrukte avhengigheiter og daud kode, oppdatert Play Store-oppføringa for alle 11 språk og andre smårettingar

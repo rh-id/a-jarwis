@@ -1,0 +1,13 @@
+Release 2.4.0+16
+
+Novità:
+* Nuovo editor Fototessera: posizionamento automatico della testa, formati predefiniti e personalizzati e un foglio di stampa con più copie — con controllo delle dimensioni e dell'inclinazione della testa e un avviso quando non viene rilevato alcun volto
+* Sostituzione dello sfondo con un colore uniforme, una sfumatura personalizzata o una foto, più un'ombra opzionale
+* Zoom dell'editor in tutti gli otto editor: pizzica per ingrandire, trascina con due dita, doppio tocco per reimpostare e tieni premuto per confrontare con l'originale
+* Nuova impostazione "Scarica i modelli solo via Wi-Fi" in Storage, oltre a un'impostazione della qualità immagine (JPEG) e a un avviso che i metadati (EXIF) vengono rimossi al salvataggio nell'album Pictures/Jarwis
+* I nomi visualizzati dei modelli e le etichette della pagina Storage sono ora tradotti
+* Nuova azione "Applica a tutte le immagini" negli editor Sfoca il viso e Censura i codici QR: copia la forma e l'intensità della sfocatura correnti su ogni immagine del lotto
+
+Modifiche:
+* Avvio più rapido: inizializzazione di OpenCV e controlli dei modelli delle tessere della home non bloccano più il thread principale, e i modelli ONNX non analizzabili ora falliscono subito
+* L'autorizzazione di archiviazione viene richiesta solo su Android 9 (API 28) e inferiori; correzioni per l'orientamento EXIF, la pulizia dei file temporanei, un arresto anomalo nella selezione di uno stile nell'editor di trasferimento dello stile e i titoli della galleria di Gomma magica e Photo Restore con l'aggiunta di .jpg; dipendenze inutilizzate e codice morto rimossi, scheda Play Store aggiornata per tutte e 11 le lingue e altre piccole correzioni

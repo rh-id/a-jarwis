@@ -1,0 +1,13 @@
+Release 2.4.0+16
+
+Feature:
+* New ID photo editor: automatic head placement, preset and custom sizes, and a print sheet with multiple copies — with head-size and tilt checks and a warning when no face is detected
+* Background replacement with a solid colour, a custom gradient or a photo, plus an optional drop shadow
+* Editor zoom in all eight editors: pinch to zoom, two-finger pan, double-tap to reset and hold to compare with the original
+* New "Download models on Wi-Fi only" setting in Storage, plus an image quality (JPEG) setting and a notice that metadata (EXIF) is removed when saving to the Pictures/Jarwis album
+* Model display names and Storage page labels are now localised
+* New "Apply to all images" action in the Face and QR censor editors: copies the current blur shape and strength to every image in the batch
+
+Changes:
+* Faster startup: OpenCV initialization and home-tile model checks moved off the main thread, and unparseable ONNX models now fail fast
+* Storage permission is requested only on Android 9 (API 28) and below; fixes for EXIF orientation, temp-file cleanup, a style-tile crash in the style transfer editor, and .jpg added to Magic Eraser and Photo Restore gallery titles; removed unused dependencies and dead code, refreshed the Play Store listing for all 11 locales and other small fixes
