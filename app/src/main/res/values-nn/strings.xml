@@ -139,4 +139,16 @@
     <string name="color_brightness">Lysstyrke</string>
     <string name="color_top">Farge øvst</string>
     <string name="color_bottom">Farge nedst</string>
+    <string name="id_photo">Passfoto</string>
+    <string name="id_photo_size">Storleik</string>
+    <string name="id_photo_size_custom">Tilpassa…</string>
+    <string name="id_photo_custom_width">Breidd (mm)</string>
+    <string name="id_photo_custom_height">Høgd (mm)</string>
+    <string name="id_photo_print_sheet">Skriv ut ark</string>
+    <string name="id_photo_warning_head_too_small">Hovudet er for lite for dette formatet</string>
+    <string name="id_photo_warning_head_too_large">Hovudet er for stort for dette formatet</string>
+    <string name="id_photo_warning_tilted">Hovudet virker skjevt</string>
+    <string name="id_photo_warning_no_face">Ingen andlet oppdaga — eit sentrert utsnitt vert brukt</string>
+    <string name="id_photo_disclaimer">For offisiell bruk bør du alltid sjekke fotokrava frå utgjevaren</string>
+    <string name="id_photo_preparing_sheet">Førebur utskriftsark…</string>
 </resources>

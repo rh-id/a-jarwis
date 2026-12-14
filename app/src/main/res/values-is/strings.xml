@@ -139,4 +139,16 @@
     <string name="color_brightness">Birta</string>
     <string name="color_top">Efri litur</string>
     <string name="color_bottom">Neðri litur</string>
+    <string name="id_photo">ID-mynd</string>
+    <string name="id_photo_size">Stærð</string>
+    <string name="id_photo_size_custom">Sérsniðið…</string>
+    <string name="id_photo_custom_width">Breidd (mm)</string>
+    <string name="id_photo_custom_height">Hæð (mm)</string>
+    <string name="id_photo_print_sheet">Prenta ark</string>
+    <string name="id_photo_warning_head_too_small">Höfuðið er of lítið fyrir þessa stærð</string>
+    <string name="id_photo_warning_head_too_large">Höfuðið er of stórt fyrir þessa stærð</string>
+    <string name="id_photo_warning_tilted">Höfuðið virðist hallað</string>
+    <string name="id_photo_warning_no_face">Ekkert andlit fannst — miðjaður skurður er notaður</string>
+    <string name="id_photo_disclaimer">Fyrir opinberlega notkun skal alltaf athuga kröfur útgefandans um myndina</string>
+    <string name="id_photo_preparing_sheet">Undirbý prentark…</string>
 </resources>

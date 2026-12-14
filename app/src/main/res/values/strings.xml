@@ -143,4 +143,16 @@
     <string name="color_brightness">Brightness</string>
     <string name="color_top">Top color</string>
     <string name="color_bottom">Bottom color</string>
+    <string name="id_photo">ID photo</string>
+    <string name="id_photo_size">Size</string>
+    <string name="id_photo_size_custom">Custom…</string>
+    <string name="id_photo_custom_width">Width (mm)</string>
+    <string name="id_photo_custom_height">Height (mm)</string>
+    <string name="id_photo_print_sheet">Print sheet</string>
+    <string name="id_photo_warning_head_too_small">The head is too small for this size</string>
+    <string name="id_photo_warning_head_too_large">The head is too large for this size</string>
+    <string name="id_photo_warning_tilted">The head appears tilted</string>
+    <string name="id_photo_warning_no_face">No face detected — a centered crop is used</string>
+    <string name="id_photo_disclaimer">For official use, always check the photo requirements of the issuing authority</string>
+    <string name="id_photo_preparing_sheet">Preparing print sheet…</string>
 </resources>

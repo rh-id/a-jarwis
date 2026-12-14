@@ -42,6 +42,13 @@
             android:textColor="@color/white"
             android:textSize="@dimen/medium_body_text"
             android:visibility="gone" />
+
+        <m.co.rh.id.a_jarwis.app.ui.component.IdPhotoGuideOverlay
+            android:id="@+id/id_photo_guide_overlay"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layout_margin="@dimen/text_margin"
+            android:visibility="gone" />
     </FrameLayout>
 
     <!-- The controls box hugs its content (pinned to the screen bottom,
@@ -124,6 +131,76 @@
                 <include
                     android:id="@+id/container_background_picker"
                     layout="@layout/view_background_picker" />
+
+                <LinearLayout
+                    android:id="@+id/container_id_photo"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/text_margin"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/button_id_photo_toggle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:checkable="true"
+                        android:text="@string/id_photo" />
+
+                    <androidx.appcompat.widget.AppCompatTextView
+                        android:id="@+id/text_id_photo_size_label"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="@string/id_photo_size"
+                        android:visibility="gone" />
+
+                    <HorizontalScrollView
+                        android:id="@+id/scroll_id_photo_size"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:scrollbars="none">
+
+                        <LinearLayout
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal">
+
+                            <com.google.android.material.button.MaterialButtonToggleGroup
+                                android:id="@+id/toggle_id_photo_size"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                app:selectionRequired="false"
+                                app:singleSelection="true" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/button_id_photo_size_custom"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="8dp"
+                                android:checkable="true"
+                                android:text="@string/id_photo_size_custom"
+                                android:textSize="12sp" />
+                        </LinearLayout>
+                    </HorizontalScrollView>
+
+                    <androidx.appcompat.widget.AppCompatTextView
+                        android:id="@+id/text_id_photo_warning"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:textColor="?attr/colorError"
+                        android:visibility="gone" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/button_id_photo_print_sheet"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="@string/id_photo_print_sheet"
+                        android:visibility="gone" />
+                </LinearLayout>
 
                 <LinearLayout
                     android:id="@+id/container_pager"

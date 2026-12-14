@@ -139,4 +139,16 @@
     <string name="color_brightness">Claritad</string>
     <string name="color_top">Colur ensim</string>
     <string name="color_bottom">Colur davot</string>
+    <string name="id_photo">Foto d\'identitad</string>
+    <string name="id_photo_size">Grondezza</string>
+    <string name="id_photo_size_custom">Persunalisà…</string>
+    <string name="id_photo_custom_width">Largchezza (mm)</string>
+    <string name="id_photo_custom_height">Autrezza (mm)</string>
+    <string name="id_photo_print_sheet">Stampar il fog</string>
+    <string name="id_photo_warning_head_too_small">Il chau è memia pitschen per questa grondezza</string>
+    <string name="id_photo_warning_head_too_large">Il chau è memia grond per questa grondezza</string>
+    <string name="id_photo_warning_tilted">Il chau para inclinà</string>
+    <string name="id_photo_warning_no_face">Negin fatsch chattà — ina sectura centrala vegn duvrada</string>
+    <string name="id_photo_disclaimer">Per l\'utilisaziun uffiziala controlai adina las pretensuns da foto da l\'autoritad emissiva</string>
+    <string name="id_photo_preparing_sheet">Il fog da stampar vegn preparà…</string>
 </resources>

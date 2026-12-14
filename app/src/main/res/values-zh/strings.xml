@@ -139,4 +139,16 @@
     <string name="color_brightness">亮度</string>
     <string name="color_top">顶部颜色</string>
     <string name="color_bottom">底部颜色</string>
+    <string name="id_photo">证件照</string>
+    <string name="id_photo_size">尺寸</string>
+    <string name="id_photo_size_custom">自定义…</string>
+    <string name="id_photo_custom_width">宽度（毫米）</string>
+    <string name="id_photo_custom_height">高度（毫米）</string>
+    <string name="id_photo_print_sheet">打印排版</string>
+    <string name="id_photo_warning_head_too_small">头部占画面比例过小</string>
+    <string name="id_photo_warning_head_too_large">头部占画面比例过大</string>
+    <string name="id_photo_warning_tilted">头部似乎倾斜</string>
+    <string name="id_photo_warning_no_face">未检测到人脸 — 使用居中裁剪</string>
+    <string name="id_photo_disclaimer">正式用途请务必核对签发机构的照片要求</string>
+    <string name="id_photo_preparing_sheet">正在生成打印排版…</string>
 </resources>

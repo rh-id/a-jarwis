@@ -9,7 +9,10 @@ import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
 import android.graphics.Rect;
 
+import android.graphics.PointF;
+
 import m.co.rh.id.a_jarwis.ml_engine.model.BlurConfig;
+import m.co.rh.id.a_jarwis.ml_engine.model.FaceLandmarks;
 
 import org.opencv.android.Utils;
 import org.opencv.core.Mat;
@@ -199,6 +202,59 @@ public class FaceEngine {
             faceOutput.release();
         }
         return rectList;
+    }
+
+    /**
+     * Detect faces in the given bitmap and return their five-point landmarks
+     * plus the face rect and detection score, one entry per detected face.
+     * Runs the same YuNet detector as {@link #detectFace(Bitmap)} — the
+     * detection gates on the single FACE_DETECT model only, the SFace
+     * recognizer stays untouched.
+     * <p>
+     * YuNet landmark order (documented per the detector's fixed row layout):
+     * right eye, left eye, nose tip, right mouth corner, left mouth corner —
+     * "right" and "left" are the SUBJECT's right and left, so for a facing
+     * subject the right eye sits on the image's left side. The confidence is
+     * the detector score in (0, 1]. An empty list means no face was
+     * detected; the landmarks are in the bitmap's pixel space.
+     *
+     * @param bitmap image to be scanned, never recycled by this method
+     * @return one {@link FaceLandmarks} per detected face, owned by the
+     * caller; empty when the detector found no face
+     */
+    public synchronized List<FaceLandmarks> detectFaceLandmarks(Bitmap bitmap) {
+        List<FaceLandmarks> landmarkList = new ArrayList<>();
+        Mat faceOutput = detectFaceRaw(bitmap);
+        try {
+            int totalFace = faceOutput.rows();
+            for (int i = 0; i < totalFace; i++) {
+                Mat detectedFace = faceOutput.row(i);
+                try {
+                    if (detectedFace.cols() < 15) {
+                        // a malformed row cannot produce landmarks, skip it
+                        continue;
+                    }
+                    landmarkList.add(new FaceLandmarks(
+                            new PointF((float) detectedFace.get(0, 4)[0],
+                                    (float) detectedFace.get(0, 5)[0]),
+                            new PointF((float) detectedFace.get(0, 6)[0],
+                                    (float) detectedFace.get(0, 7)[0]),
+                            new PointF((float) detectedFace.get(0, 8)[0],
+                                    (float) detectedFace.get(0, 9)[0]),
+                            new PointF((float) detectedFace.get(0, 10)[0],
+                                    (float) detectedFace.get(0, 11)[0]),
+                            new PointF((float) detectedFace.get(0, 12)[0],
+                                    (float) detectedFace.get(0, 13)[0]),
+                            faceDetectToRect(detectedFace),
+                            (float) detectedFace.get(0, 14)[0]));
+                } finally {
+                    detectedFace.release();
+                }
+            }
+        } finally {
+            faceOutput.release();
+        }
+        return landmarkList;
     }
 
     /**

@@ -6,9 +6,14 @@ import android.content.ClipData;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.Matrix;
+import android.graphics.PointF;
+import android.graphics.Rect;
+import android.util.TypedValue;
 import android.net.Uri;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.HorizontalScrollView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
@@ -24,7 +29,9 @@ import java.io.File;
 import java.io.IOException;
 import java.io.Serializable;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -36,7 +43,15 @@ import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import m.co.rh.id.a_jarwis.R;
 import m.co.rh.id.a_jarwis.app.ui.component.EditorProgressDialog;
+import m.co.rh.id.a_jarwis.app.ui.component.IdPhotoCustomSizeDialog;
+import m.co.rh.id.a_jarwis.app.ui.component.IdPhotoGeometry;
+import m.co.rh.id.a_jarwis.app.ui.component.IdPhotoGuideOverlay;
+import m.co.rh.id.a_jarwis.app.ui.component.IdPhotoPresets;
+import m.co.rh.id.a_jarwis.app.ui.component.IdPhotoSheetWriter;
+import m.co.rh.id.a_jarwis.app.ui.page.common.ModelDownloadDialog;
+import m.co.rh.id.a_jarwis.app.ui.page.nav.param.SelectedChoice;
 import m.co.rh.id.a_jarwis.app.ui.page.nav.param.UriList;
+import m.co.rh.id.a_jarwis.base.constants.Routes;
 import m.co.rh.id.a_jarwis.base.provider.IStatefulViewProvider;
 import m.co.rh.id.a_jarwis.base.provider.component.helper.FileHelper;
 import m.co.rh.id.a_jarwis.base.provider.component.helper.ImageHelper;
@@ -46,6 +61,8 @@ import m.co.rh.id.a_jarwis.base.ui.component.ZoomPanController;
 import m.co.rh.id.a_jarwis.base.util.UiUtils;
 import m.co.rh.id.a_jarwis.ml_engine.model.BackgroundSpec;
 import m.co.rh.id.a_jarwis.ml_engine.model.BlurConfig;
+import m.co.rh.id.a_jarwis.ml_engine.model.FaceLandmarks;
+import m.co.rh.id.a_jarwis.ml_engine.provider.component.FaceEngine;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.PersonSegEngine;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.PersonSegMask;
 import m.co.rh.id.a_jarwis.settings.provider.component.SettingsSharedPreferences;
@@ -110,6 +127,15 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
      * page-local and outside the HomeWorkflow pick codes 1-12
      */
     private static final int REQUEST_PICK_BACKGROUND = 101;
+    /**
+     * File name prefix of the temp PDF print sheets created by the ID
+     * photo (pas-foto) print sheet pipeline (issue #35)
+     */
+    private static final String ID_PHOTO_SHEET_PREFIX = "idphoto_sheet_";
+    /**
+     * File name prefix of the temp file created for sharing an ID photo
+     */
+    private static final String ID_PHOTO_SHARE_PREFIX = "idphoto_share_";
 
     /**
      * Serializable editor state of this page,
@@ -150,6 +176,29 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
          * default through {@link #getBackgroundSpec})
          */
         private BackgroundSpec mBackgroundSpec;
+        /**
+         * true while the ID photo (pas-foto) mode of the remove mode is
+         * enabled for this image (issue #35)
+         */
+        private boolean mIdPhotoEnabled;
+        /**
+         * The ID photo crop rect, normalized {left, top, right, bottom},
+         * null when never computed (legacy snapshot or ID never enabled)
+         */
+        private float[] mCropRect;
+        /**
+         * The normalized YuNet face landmarks: 10 floats (right eye, left
+         * eye, nose tip, right mouth, left mouth — x,y pairs) followed by
+         * the face rect as {left, top, right, bottom}, null when no face
+         * was detected (a default centered crop is used then)
+         */
+        private float[] mLandmarks;
+        /**
+         * The ID photo size {widthMm, heightMm} in effect for this image
+         * (a preset chip pick or a Custom… dialog pick), null resolves to
+         * the DEFAULT preset (35×45)
+         */
+        private int[] mCustomSizeMm;
 
         private Boolean getHasPerson() {
             return mHasPerson;
@@ -182,6 +231,38 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         private void setBackgroundSpec(BackgroundSpec backgroundSpec) {
             mBackgroundSpec = backgroundSpec;
         }
+
+        private boolean getIdPhotoEnabled() {
+            return mIdPhotoEnabled;
+        }
+
+        private void setIdPhotoEnabled(boolean idPhotoEnabled) {
+            mIdPhotoEnabled = idPhotoEnabled;
+        }
+
+        private float[] getCropRect() {
+            return mCropRect;
+        }
+
+        private void setCropRect(float[] cropRect) {
+            mCropRect = cropRect;
+        }
+
+        private float[] getLandmarks() {
+            return mLandmarks;
+        }
+
+        private void setLandmarks(float[] landmarks) {
+            mLandmarks = landmarks;
+        }
+
+        private int[] getCustomSizeMm() {
+            return mCustomSizeMm;
+        }
+
+        private void setCustomSizeMm(int[] customSizeMm) {
+            mCustomSizeMm = customSizeMm;
+        }
     }
 
     /**
@@ -193,6 +274,12 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         private final int mMode;
         private final int mStrength;
         private final BackgroundSpec mBackgroundSpec;
+        private final boolean mIdPhotoEnabled;
+        /**
+         * The ID photo crop rect the result was built with (Arrays.equals
+         * staleness term), null when ID was disabled
+         */
+        private final float[] mCropRect;
         private final Bitmap mResult;
         /**
          * The un-composited base preview this result was built from, the
@@ -203,11 +290,14 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         private Bitmap mBasePreview;
 
         private ResultCache(int imageIndex, int mode, int strength,
-                            BackgroundSpec backgroundSpec, Bitmap result) {
+                            BackgroundSpec backgroundSpec, boolean idPhotoEnabled,
+                            float[] cropRect, Bitmap result) {
             mImageIndex = imageIndex;
             mMode = mode;
             mStrength = strength;
             mBackgroundSpec = backgroundSpec;
+            mIdPhotoEnabled = idPhotoEnabled;
+            mCropRect = cropRect;
             mResult = result;
         }
     }
@@ -240,6 +330,11 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
 
         private final int mIndex;
         private int mStatus;
+        /**
+         * true when the saved image was an ID photo export, the save
+         * summary notes the disclaimer line for it
+         */
+        private boolean mIdPhoto;
 
         private SaveResult(int index) {
             mIndex = index;
@@ -259,6 +354,7 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
     private transient ExecutorService mExecutorService;
     private transient RxDisposer mRxDisposer;
     private transient PersonSegEngine mPersonSegEngine;
+    private transient FaceEngine mFaceEngine;
     private transient FileHelper mFileHelper;
     private transient ImageHelper mImageHelper;
     private transient MediaHelper mMediaHelper;
@@ -311,6 +407,43 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
     private transient Slider mHueBottom;
     private transient Slider mSaturationBottom;
     private transient Slider mBrightnessBottom;
+    /**
+     * The ID photo (pas-foto) section of the remove mode (issue #35),
+     * visible only while the remove mode is active
+     */
+    private transient View mContainerIdPhoto;
+    /**
+     * ID photo enable/disable toggle chip (checkable MaterialButton)
+     */
+    private transient MaterialButton mButtonIdPhotoToggle;
+    /**
+     * The size label + preset chip row + Custom… chip, visible only while
+     * the ID mode is enabled
+     */
+    private transient AppCompatTextView mTextIdPhotoSizeLabel;
+    private transient HorizontalScrollView mScrollIdPhotoSize;
+    private transient MaterialButtonToggleGroup mToggleIdPhotoSize;
+    private transient MaterialButton mButtonIdPhotoSizeCustom;
+    /**
+     * Advisory warning of the active ID photo composition (head too
+     * small/large, tilted, no face), hidden when the composition passes
+     */
+    private transient AppCompatTextView mTextIdPhotoWarning;
+    /**
+     * Print sheet button of the ID photo mode, tiles the ID photo onto a
+     * 4x6 inch PDF sheet and shares it
+     */
+    private transient MaterialButton mButtonIdPhotoPrintSheet;
+    /**
+     * The crop/landmark guide overlay drawn over the preview while the ID
+     * mode is enabled
+     */
+    private transient IdPhotoGuideOverlay mIdPhotoGuideOverlay;
+    /**
+     * The custom ID photo size dialog, created per show and disposed with
+     * the page
+     */
+    private transient IdPhotoCustomSizeDialog mIdPhotoCustomSizeDialog;
     private transient AppCompatTextView mTextNoPerson;
     /**
      * Busy-guard progress dialog of the editor pipelines (see
@@ -376,6 +509,7 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         mExecutorService = mSvProvider.get(ExecutorService.class);
         mRxDisposer = mSvProvider.get(RxDisposer.class);
         mPersonSegEngine = mSvProvider.get(PersonSegEngine.class);
+        mFaceEngine = mSvProvider.get(FaceEngine.class);
         mFileHelper = mSvProvider.get(FileHelper.class);
         mImageHelper = mSvProvider.get(ImageHelper.class);
         mMediaHelper = mSvProvider.get(MediaHelper.class);
@@ -407,6 +541,11 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         // MATRIX scale type and computes the fit itself
         mZoomPanController = new ZoomPanController(mImageView);
         mZoomPanController.setCompareHost(this);
+        // the ID photo guide overlay tracks the displayed image position
+        // (the MagicEraser overlay sync pattern), the listener fires on
+        // every fit/zoom/compare matrix change
+        mZoomPanController.setOnMatrixChangeListener(
+                matrix -> syncIdPhotoOverlay());
         mImageView.setOnTouchListener((v, event) -> mZoomPanController.onTouch(event));
         mImageView.setContentDescription(activity.getString(R.string.editor_hold_to_compare));
         mContainerPager = rootView.findViewById(R.id.container_pager);
@@ -428,6 +567,7 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
             }
         });
         setupBackgroundPicker(rootView);
+        setupIdPhotoPicker(rootView);
         mSliderBlurStrength = rootView.findViewById(R.id.slider_blur_strength);
         mSliderBlurStrength.addOnSliderTouchListener(new Slider.OnSliderTouchListener() {
             /**
@@ -483,6 +623,8 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
                     mFileHelper.deleteTempFiles(EDITOR_SOURCE_PREFIX, maxAgeMillis, protectedPaths);
                     mFileHelper.deleteTempFiles(BACKGROUND_PHOTO_PREFIX, maxAgeMillis, protectedPaths);
                     mFileHelper.deleteTempFiles(SHARE_FILE_PREFIX, maxAgeMillis, protectedPaths);
+                    mFileHelper.deleteTempFiles(ID_PHOTO_SHEET_PREFIX, maxAgeMillis, protectedPaths);
+                    mFileHelper.deleteTempFiles(ID_PHOTO_SHARE_PREFIX, maxAgeMillis, protectedPaths);
                     return true;
                 })
                 .subscribeOn(Schedulers.from(mExecutorService))
@@ -541,6 +683,10 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
             mProgressDialog.dispose();
             mProgressDialog = null;
         }
+        if (mIdPhotoCustomSizeDialog != null) {
+            mIdPhotoCustomSizeDialog.dispose();
+            mIdPhotoCustomSizeDialog = null;
+        }
         if (mResultCache != null && mResultCache.mResult != null
                 && mResultCache.mResult != mDisplayBitmap) {
             mResultCache.mResult.recycle();
@@ -589,6 +735,17 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         mHueBottom = null;
         mSaturationBottom = null;
         mBrightnessBottom = null;
+        mContainerIdPhoto = null;
+        mButtonIdPhotoToggle = null;
+        mTextIdPhotoSizeLabel = null;
+        mScrollIdPhotoSize = null;
+        mToggleIdPhotoSize = null;
+        mButtonIdPhotoSizeCustom = null;
+        mTextIdPhotoWarning = null;
+        mButtonIdPhotoPrintSheet = null;
+        // the overlay holds no native resources, its
+        // onDetachedFromWindow cancels the pending hold callbacks
+        mIdPhotoGuideOverlay = null;
         mTextNoPerson = null;
         if (mSvProvider != null) {
             mSvProvider.dispose();
@@ -622,10 +779,15 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         // hold-to-compare peek: swap the un-composited base preview in, the
         // controller derives the display matrix from its own fit while
         // preserving the current zoom (unavailable on a no-person image,
-        // nothing was composited away)
-        if (mZoomPanController != null && mComparePreview != null) {
+        // nothing was composited away); a hold during an ACTIVE compare is
+        // a re-entry no-op (the overlay's hold fires per stationary press)
+        if (mZoomPanController != null && mComparePreview != null
+                && !mZoomPanController.isComparing()) {
             mZoomPanController.startCompare(mComparePreview);
         }
+        // the guide overlay draws over the ORIGINAL image during the peek,
+        // the crop frame of the composited result would mislead
+        syncIdPhotoOverlayHidden();
     }
 
     @Override
@@ -635,6 +797,7 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         if (mZoomPanController != null) {
             mZoomPanController.endCompare();
         }
+        syncIdPhotoOverlayHidden();
     }
 
     @Override
@@ -709,7 +872,10 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         if (resultCache != null && resultCache.mImageIndex == index
                 && resultCache.mMode == mode && resultCache.mStrength == strength
                 && resultCache.mBackgroundSpec.equals(
-                getBackgroundSpec(editorState, index))) {
+                getBackgroundSpec(editorState, index))
+                && resultCache.mIdPhotoEnabled == isIdPhotoEnabled(editorState, index)
+                && Arrays.equals(resultCache.mCropRect,
+                getCropRect(editorState, index))) {
             showResult(resultCache.mResult);
             updateNoPersonNote(editorState);
             return;
@@ -856,7 +1022,11 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
                             || resultCache.mMode != getImageMode(currentState, resultCache.mImageIndex)
                             || resultCache.mStrength != getImageStrength(currentState, resultCache.mImageIndex)
                             || !resultCache.mBackgroundSpec.equals(
-                            getBackgroundSpec(currentState, resultCache.mImageIndex))) {
+                            getBackgroundSpec(currentState, resultCache.mImageIndex))
+                            || resultCache.mIdPhotoEnabled != isIdPhotoEnabled(
+                            currentState, resultCache.mImageIndex)
+                            || !Arrays.equals(resultCache.mCropRect,
+                            getCropRect(currentState, resultCache.mImageIndex))) {
                         // the user has switched to another image or config meanwhile
                         if (resultCache.mResult != null) {
                             resultCache.mResult.recycle();
@@ -907,6 +1077,15 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
                 PersonSegMask mask = mPersonSegEngine.getMask(index, preview);
                 if (mode == MODE_REMOVE_BACKGROUND) {
                     BackgroundSpec backgroundSpec = getBackgroundSpec(editorState, index);
+                    boolean idEnabled = isIdPhotoEnabled(editorState, index);
+                    if (idEnabled && backgroundSpec.getType()
+                            == BackgroundSpec.TYPE_NONE) {
+                        // the ID mode is an opaque-background mode: the
+                        // DISPLAY shows the uncropped composite over the
+                        // active preset's opaque default (the overlay draws
+                        // the crop frame, the export crops)
+                        backgroundSpec = getIdPhotoExportSpec(editorState, index);
+                    }
                     result = backgroundSpec.getType() == BackgroundSpec.TYPE_NONE
                             ? mPersonSegEngine.removeBackground(preview, mask)
                             : mPersonSegEngine.replaceBackground(preview, mask,
@@ -924,7 +1103,9 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
                 preview = null;
             }
             ResultCache resultCache = new ResultCache(index, mode, strength,
-                    getBackgroundSpec(editorState, index), result);
+                    getBackgroundSpec(editorState, index),
+                    isIdPhotoEnabled(editorState, index),
+                    getCropRect(editorState, index), result);
             resultCache.mBasePreview = basePreview;
             return resultCache;
         } catch (Exception | OutOfMemoryError e) {
@@ -1058,6 +1239,101 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
     }
 
     /**
+     * @return the ID photo (pas-foto) enabled state of the image at the
+     * given index, false when the field is absent (a legacy snapshot
+     * without the field restored)
+     */
+    private boolean isIdPhotoEnabled(EditorState editorState, int index) {
+        return editorState.mImageEditStates.get(index).getIdPhotoEnabled();
+    }
+
+    /**
+     * @return the ID photo crop rect of the image at the given index,
+     * normalized {left, top, right, bottom}, null when never computed (the
+     * field is absent on a legacy snapshot or ID was never enabled)
+     */
+    private float[] getCropRect(EditorState editorState, int index) {
+        return editorState.mImageEditStates.get(index).getCropRect();
+    }
+
+    /**
+     * @return the normalized face landmarks of the image at the given
+     * index (10 landmark floats + 4 face rect floats), null when no face
+     * was detected or the field is absent on a legacy snapshot
+     */
+    private float[] getLandmarks(EditorState editorState, int index) {
+        return editorState.mImageEditStates.get(index).getLandmarks();
+    }
+
+    /**
+     * @return the ID photo size {widthMm, heightMm} in effect for the
+     * image at the given index: the stored preset/custom pair, or the
+     * DEFAULT preset pair (35×45) when none is stored
+     */
+    private int[] resolveIdPhotoSizeMm(EditorState editorState, int index) {
+        int[] customSizeMm =
+                editorState.mImageEditStates.get(index).getCustomSizeMm();
+        return customSizeMm != null ? customSizeMm : IdPhotoPresets.defaultSizeMm();
+    }
+
+    /**
+     * @return the background spec the ID photo export composites over: the
+     * effective spec, substituted by the active preset's opaque default
+     * when the effective spec is TYPE_NONE — the ID mode is an
+     * opaque-background mode, a transparent export would be a black JPEG
+     */
+    private BackgroundSpec getIdPhotoExportSpec(EditorState editorState,
+                                                int index) {
+        BackgroundSpec backgroundSpec = getBackgroundSpec(editorState, index);
+        if (backgroundSpec.getType() == BackgroundSpec.TYPE_NONE) {
+            int[] sizeMm = resolveIdPhotoSizeMm(editorState, index);
+            return IdPhotoPresets.backgroundFor(sizeMm[0], sizeMm[1]);
+        }
+        return backgroundSpec;
+    }
+
+    /**
+     * @return the string resource of the first applicable ID photo
+     * composition warning (no face / head too small / too large / tilted),
+     * or 0 when the composition passes (advisory only). A no-face image
+     * proceeds with a default centered crop, the warning explains it.
+     */
+    private int resolveIdPhotoWarning(EditorState editorState, int index) {
+        float[] landmarks = getLandmarks(editorState, index);
+        if (landmarks == null || landmarks.length < 14) {
+            return R.string.id_photo_warning_no_face;
+        }
+        int[] sizeMm = resolveIdPhotoSizeMm(editorState, index);
+        IdPhotoPresets.Preset preset =
+                IdPhotoPresets.forSize(sizeMm[0], sizeMm[1]);
+        // a Custom… mm pair outside the catalog composes against the
+        // DEFAULT preset's accepted head range
+        IdPhotoPresets.Preset effectivePreset = preset != null
+                ? preset : IdPhotoPresets.presets().get(0);
+        float faceBoxHeight = landmarks[13] - landmarks[11];
+        float eyeMidY = (landmarks[1] + landmarks[3]) / 2f;
+        float mouthMidY = (landmarks[7] + landmarks[9]) / 2f;
+        float crownY = IdPhotoGeometry.crownY(eyeMidY, faceBoxHeight);
+        float chinY = IdPhotoGeometry.chinY(mouthMidY, faceBoxHeight);
+        float[] cropRect = getCropRect(editorState, index);
+        float cropHeight = cropRect == null ? 1f : cropRect[3] - cropRect[1];
+        float headRatio = IdPhotoGeometry.headRatio(crownY, chinY, cropHeight);
+        if (headRatio < effectivePreset.getHeadMinPct() / 100f) {
+            return R.string.id_photo_warning_head_too_small;
+        }
+        if (headRatio > effectivePreset.getHeadMaxPct() / 100f) {
+            return R.string.id_photo_warning_head_too_large;
+        }
+        PointF leftEye = new PointF(landmarks[2], landmarks[3]);
+        PointF rightEye = new PointF(landmarks[0], landmarks[1]);
+        if (Math.abs(IdPhotoGeometry.tiltDegrees(leftEye, rightEye))
+                > IdPhotoGeometry.TILT_MAX_DEGREES) {
+            return R.string.id_photo_warning_tilted;
+        }
+        return 0;
+    }
+
+    /**
      * Apply the given mode to the currently displayed image so the result
      * cache becomes stale and the preview rebuild triggers through the editor
      * state emission
@@ -1132,6 +1408,9 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
                     mode == MODE_REMOVE_BACKGROUND
                             ? View.VISIBLE : View.GONE);
             updateBackgroundControls(editorState);
+            // the ID photo section (issue #35) follows the remove mode the
+            // same way, its pieces re-reflect the CURRENT image's ID state
+            updateIdPhotoControls(editorState);
         } finally {
             mIsUpdatingModeControls = false;
         }
@@ -1327,6 +1606,18 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         mColorPanelRequested = checkedId == R.id.button_bg_more
                 || checkedId == R.id.button_bg_gradient_custom;
         if (checkedId == R.id.button_bg_none) {
+            if (isIdPhotoEnabled(editorState, index)) {
+                // INVARIANT: the ID mode is an opaque-background mode — a
+                // TYPE_NONE spec would make the UI claim a transparent
+                // background while the export pipeline renders the opaque
+                // substitute. Apply the active preset's default background
+                // instead (mirroring onIdPhotoLandmarksDetected) and
+                // re-reflect.
+                int[] sizeMm = resolveIdPhotoSizeMm(editorState, index);
+                changeBackgroundSpec(IdPhotoPresets.backgroundFor(
+                        sizeMm[0], sizeMm[1]));
+                return;
+            }
             changeBackgroundSpec(withShadowPreserved(editorState, index,
                     new BackgroundSpec()));
         } else if (checkedId == R.id.button_bg_white) {
@@ -1731,6 +2022,673 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         mEditorState.onNext(editorState);
     }
 
+    // ID photo mode (pas-foto, issue #35), remove mode only
+
+    /**
+     * Wire the ID photo section: the enable/disable toggle chip, the size
+     * preset chips (built from the {@link IdPhotoPresets} catalog) with the
+     * Custom… chip, the advisory warning line, the print sheet button and
+     * the guide overlay. Every handler busy-guards on the progress dialog
+     * AND the mode-controls reflection flag — the executor pool is
+     * weight-5, an ungated click could run a second pipeline concurrently
+     * and the face/seg detectors forbid concurrency.
+     */
+    private void setupIdPhotoPicker(View rootView) {
+        mContainerIdPhoto = rootView.findViewById(R.id.container_id_photo);
+        mButtonIdPhotoToggle = rootView.findViewById(R.id.button_id_photo_toggle);
+        mTextIdPhotoSizeLabel =
+                rootView.findViewById(R.id.text_id_photo_size_label);
+        mScrollIdPhotoSize = rootView.findViewById(R.id.scroll_id_photo_size);
+        mToggleIdPhotoSize = rootView.findViewById(R.id.toggle_id_photo_size);
+        mButtonIdPhotoSizeCustom =
+                rootView.findViewById(R.id.button_id_photo_size_custom);
+        mTextIdPhotoWarning = rootView.findViewById(R.id.text_id_photo_warning);
+        mButtonIdPhotoPrintSheet =
+                rootView.findViewById(R.id.button_id_photo_print_sheet);
+        mIdPhotoGuideOverlay =
+                rootView.findViewById(R.id.id_photo_guide_overlay);
+        // the preset chips are built from the code catalog, each button
+        // carries its Preset in the view tag
+        for (IdPhotoPresets.Preset preset : IdPhotoPresets.presets()) {
+            MaterialButton button = new MaterialButton(rootView.getContext());
+            button.setText(preset.getLabel());
+            button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            button.setMinimumWidth(0);
+            button.setTag(preset);
+            mToggleIdPhotoSize.addView(button);
+        }
+        mButtonIdPhotoToggle.setOnClickListener(v -> {
+            if (mIsUpdatingModeControls) {
+                return;
+            }
+            EditorState editorState = mEditorState.getValue();
+            if (editorState == null) {
+                return;
+            }
+            toggleIdPhoto(!isIdPhotoEnabled(editorState,
+                    editorState.mCurrentIndex));
+        });
+        mToggleIdPhotoSize.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
+            if (mIsUpdatingModeControls || !isChecked) {
+                // only the newly checked button applies its preset
+                return;
+            }
+            if (mProgressDialog.isWorking()) {
+                updateModeControls(mEditorState.getValue());
+                return;
+            }
+            View checkedButton = group.findViewById(checkedId);
+            if (checkedButton != null
+                    && checkedButton.getTag() instanceof IdPhotoPresets.Preset) {
+                applyIdPhotoPreset(
+                        (IdPhotoPresets.Preset) checkedButton.getTag());
+            } else {
+                updateModeControls(mEditorState.getValue());
+            }
+        });
+        mButtonIdPhotoSizeCustom.setOnClickListener(v -> {
+            if (mIsUpdatingModeControls) {
+                return;
+            }
+            if (mProgressDialog.isWorking()) {
+                updateModeControls(mEditorState.getValue());
+                return;
+            }
+            showIdPhotoCustomSizeDialog();
+        });
+        mButtonIdPhotoPrintSheet.setOnClickListener(v -> {
+            if (mIsUpdatingModeControls) {
+                return;
+            }
+            printIdPhotoSheet();
+        });
+        mIdPhotoGuideOverlay.setBusyGuard(() -> mProgressDialog == null
+                || mProgressDialog.isWorking() || mIsUpdatingModeControls);
+        mIdPhotoGuideOverlay.setOnNavigationForwardListener(
+                event -> mZoomPanController.onTouch(event));
+        mIdPhotoGuideOverlay.setOnCompareHoldListener(
+                new IdPhotoGuideOverlay.OnCompareHoldListener() {
+                    @Override
+                    public void onCompareHoldStart() {
+                        onCompareStart();
+                    }
+
+                    @Override
+                    public void onCompareHoldEnd() {
+                        onCompareEnd();
+                    }
+                });
+        mIdPhotoGuideOverlay.setOnCropCommittedListener(
+                this::onIdPhotoCropCommitted);
+        updateModeControls(mEditorState.getValue());
+    }
+
+    /**
+     * Enable or disable the ID photo mode of the CURRENT image. Enabling
+     * runs the YuNet landmark detection at the preview resolution first
+     * (gated on the FACE_DETECT model with the HomeWorkflow-style download
+     * prompt, retried on success), stores the normalized landmarks of the
+     * LARGEST face, computes the auto crop rect of the active preset and
+     * flips the mode on. A no-face image still enables (the default
+     * centered crop is used, the advisory no-face warning explains it).
+     * Disabling only flips the flag (the stored landmarks/crop/spec stay
+     * for a later re-enable).
+     */
+    private void toggleIdPhoto(boolean enable) {
+        if (mProgressDialog.isWorking() || mIsUpdatingModeControls) {
+            updateModeControls(mEditorState.getValue());
+            return;
+        }
+        EditorState editorState = mEditorState.getValue();
+        if (editorState == null) {
+            return;
+        }
+        if (!enable) {
+            ImageEditState imageEditState =
+                    editorState.mImageEditStates.get(editorState.mCurrentIndex);
+            imageEditState.setIdPhotoEnabled(false);
+            editorState.mHasUnsavedChanges = true;
+            mEditorState.onNext(editorState);
+            return;
+        }
+        // the lazy YuNet gate: prompt the FACE_DETECT model download (the
+        // PhotoRestoreEditorPage pushUpscaleModelDownload pattern) and
+        // retry on success
+        if (!mFaceEngine.isFaceDetectAvailable()) {
+            pushIdPhotoModelDownload();
+            return;
+        }
+        Activity activity = mNavigator.getActivity();
+        mProgressDialog.show(false, 0,
+                activity.getString(R.string.detecting_subject_progress));
+        int index = editorState.mCurrentIndex;
+        mRxDisposer.add("idPhotoEnable", Single.fromCallable(() -> {
+                    Uri uri = Uri.parse(editorState.mUris.get(index));
+                    Bitmap preview = mImageHelper.decodeDownscaledBitmap(uri,
+                            PREVIEW_MAX_DIM);
+                    try {
+                        // Single rejects null callables: NO_FACE (empty) is
+                        // the no-face marker, mapped back to null on delivery
+                        float[] landmarks = detectIdPhotoLandmarks(preview);
+                        return landmarks != null ? landmarks : new float[0];
+                    } finally {
+                        preview.recycle();
+                    }
+                })
+                .subscribeOn(Schedulers.from(mExecutorService))
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe((landmarks, throwable) -> {
+                    mProgressDialog.hide();
+                    if (mIsUpdatingModeControls) {
+                        return;
+                    }
+                    EditorState currentState = mEditorState.getValue();
+                    if (currentState == null) {
+                        return;
+                    }
+                    if (throwable != null) {
+                        // a failed detection (e.g. the native CvException on
+                        // a fragmented 32-bit address space) must not crash:
+                        // the editor stays usable, the toggle stays off
+                        mLogger.e(TAG, throwable.getMessage(), throwable);
+                        Toast.makeText(activity,
+                                R.string.error_insufficient_memory,
+                                Toast.LENGTH_LONG).show();
+                        updateModeControls(currentState);
+                        return;
+                    }
+                    // the empty marker maps back to "no face detected"
+                    onIdPhotoLandmarksDetected(currentState, index,
+                            landmarks.length > 0 ? landmarks : null);
+                }));
+    }
+
+    /**
+     * Prompt the FACE_DETECT model download, on success the ID enable is
+     * retried (the HomeWorkflow gate pattern, scoped to this page's face
+     * model — the PhotoRestoreEditorPage pushUpscaleModelDownload pattern)
+     */
+    private void pushIdPhotoModelDownload() {
+        ArrayList<String> missingModels = new ArrayList<>();
+        missingModels.add(mFaceEngine.faceDetectModelId());
+        mNavigator.push(Routes.MODEL_DOWNLOAD_PAGE,
+                new ModelDownloadDialog.ModelList(missingModels),
+                (navigator, navRoute, activity, currentView) -> {
+                    Serializable serializable = navRoute.getRouteResult();
+                    if (serializable instanceof SelectedChoice
+                            && ((SelectedChoice) serializable).getSelectedChoice()
+                            == SelectedChoice.POSITIVE) {
+                        toggleIdPhoto(true);
+                    }
+                });
+    }
+
+    /**
+     * Detect the face landmarks of the given preview bitmap and return
+     * them normalized to 0..1 for the LARGEST face (max face rect area),
+     * or null when the detector found no face. The normalized layout: 10
+     * floats (right eye, left eye, nose tip, right mouth, left mouth —
+     * x,y pairs) followed by the face rect as {left, top, right, bottom}.
+     */
+    private float[] detectIdPhotoLandmarks(Bitmap preview) {
+        List<FaceLandmarks> faces = mFaceEngine.detectFaceLandmarks(preview);
+        FaceLandmarks largest = null;
+        for (FaceLandmarks face : faces) {
+            if (largest == null
+                    || face.getFaceRect().width() * (long) face.getFaceRect().height()
+                    > largest.getFaceRect().width() * (long) largest.getFaceRect().height()) {
+                largest = face;
+            }
+        }
+        if (largest == null) {
+            return null;
+        }
+        float width = preview.getWidth();
+        float height = preview.getHeight();
+        Rect faceRect = largest.getFaceRect();
+        return new float[]{
+                largest.getRightEye().x / width, largest.getRightEye().y / height,
+                largest.getLeftEye().x / width, largest.getLeftEye().y / height,
+                largest.getNoseTip().x / width, largest.getNoseTip().y / height,
+                largest.getRightMouth().x / width, largest.getRightMouth().y / height,
+                largest.getLeftMouth().x / width, largest.getLeftMouth().y / height,
+                faceRect.left / width, faceRect.top / height,
+                faceRect.right / width, faceRect.bottom / height};
+    }
+
+    /**
+     * The YuNet detection delivered: store the normalized landmarks,
+     * compute the auto crop rect of the active preset (a no-face image
+     * proceeds with the default centered crop — the advisory warning
+     * explains it), apply the preset's opaque default background when the
+     * effective spec is TYPE_NONE (the ID mode is an opaque-background
+     * mode) and flip the ID mode on through one state emission
+     */
+    private void onIdPhotoLandmarksDetected(EditorState editorState, int index,
+                                            float[] landmarks) {
+        ImageEditState imageEditState =
+                editorState.mImageEditStates.get(index);
+        int[] sizeMm = resolveIdPhotoSizeMm(editorState, index);
+        float aspectRatio = (float) sizeMm[0] / (float) sizeMm[1];
+        imageEditState.setLandmarks(landmarks);
+        if (landmarks != null) {
+            float faceBoxHeight = landmarks[13] - landmarks[11];
+            float eyeMidY = (landmarks[1] + landmarks[3]) / 2f;
+            float mouthMidY = (landmarks[7] + landmarks[9]) / 2f;
+            float crownY = IdPhotoGeometry.crownY(eyeMidY, faceBoxHeight);
+            float chinY = IdPhotoGeometry.chinY(mouthMidY, faceBoxHeight);
+            float centerX = (landmarks[10] + landmarks[12]) / 2f;
+            imageEditState.setCropRect(IdPhotoGeometry.autoCropRect(aspectRatio,
+                    centerX, crownY, chinY,
+                    effectiveHeadMinPct(editorState, index, sizeMm),
+                    effectiveHeadMaxPct(editorState, index, sizeMm)));
+        } else {
+            // no face: proceed with the default centered crop
+            imageEditState.setCropRect(
+                    IdPhotoGeometry.defaultCenteredCropRect(aspectRatio));
+        }
+        imageEditState.setIdPhotoEnabled(true);
+        if (getBackgroundSpec(editorState, index).getType()
+                == BackgroundSpec.TYPE_NONE) {
+            // the ID mode is an opaque-background mode
+            imageEditState.setBackgroundSpec(
+                    IdPhotoPresets.backgroundFor(sizeMm[0], sizeMm[1]));
+        }
+        editorState.mHasUnsavedChanges = true;
+        mEditorState.onNext(editorState);
+    }
+
+    /**
+     * @return the accepted head ratio range minimum in effect for the
+     * image: the matched preset's, the DEFAULT preset's for a Custom… mm
+     * pair outside the catalog
+     */
+    private float effectiveHeadMinPct(EditorState editorState, int index,
+                                      int[] sizeMm) {
+        IdPhotoPresets.Preset preset =
+                IdPhotoPresets.forSize(sizeMm[0], sizeMm[1]);
+        return (preset != null ? preset
+                : IdPhotoPresets.presets().get(0)).getHeadMinPct();
+    }
+
+    /**
+     * @return the accepted head ratio range maximum in effect for the
+     * image: the matched preset's, the DEFAULT preset's for a Custom… mm
+     * pair outside the catalog
+     */
+    private float effectiveHeadMaxPct(EditorState editorState, int index,
+                                      int[] sizeMm) {
+        IdPhotoPresets.Preset preset =
+                IdPhotoPresets.forSize(sizeMm[0], sizeMm[1]);
+        return (preset != null ? preset
+                : IdPhotoPresets.presets().get(0)).getHeadMaxPct();
+    }
+
+    /**
+     * Apply the given size preset to the CURRENT image: recompute the auto
+     * crop rect from the stored landmarks and the preset's aspect + head
+     * range, store the preset's mm pair (clearing a Custom… size) and
+     * apply the preset's opaque default background through the background
+     * spec (the ID mode is an opaque-background mode — the INVARIANT: ID
+     * mode never composites over TYPE_NONE). One state emission; the
+     * staleness key (crop + spec) rebuilds only what changed.
+     */
+    private void applyIdPhotoPreset(IdPhotoPresets.Preset preset) {
+        if (mProgressDialog.isWorking() || mIsUpdatingModeControls) {
+            updateModeControls(mEditorState.getValue());
+            return;
+        }
+        EditorState editorState = mEditorState.getValue();
+        if (editorState == null) {
+            return;
+        }
+        int index = editorState.mCurrentIndex;
+        ImageEditState imageEditState =
+                editorState.mImageEditStates.get(index);
+        float aspectRatio = preset.getAspectRatio();
+        float[] landmarks = getLandmarks(editorState, index);
+        if (landmarks != null && landmarks.length >= 14) {
+            float faceBoxHeight = landmarks[13] - landmarks[11];
+            float eyeMidY = (landmarks[1] + landmarks[3]) / 2f;
+            float mouthMidY = (landmarks[7] + landmarks[9]) / 2f;
+            float crownY = IdPhotoGeometry.crownY(eyeMidY, faceBoxHeight);
+            float chinY = IdPhotoGeometry.chinY(mouthMidY, faceBoxHeight);
+            float centerX = (landmarks[10] + landmarks[12]) / 2f;
+            imageEditState.setCropRect(IdPhotoGeometry.autoCropRect(aspectRatio,
+                    centerX, crownY, chinY,
+                    preset.getHeadMinPct(), preset.getHeadMaxPct()));
+        } else {
+            // no face: keep the default centered crop of the new aspect
+            imageEditState.setCropRect(
+                    IdPhotoGeometry.defaultCenteredCropRect(aspectRatio));
+        }
+        imageEditState.setCustomSizeMm(
+                new int[]{preset.getWidthMm(), preset.getHeightMm()});
+        editorState.mHasUnsavedChanges = true;
+        // the preset's default background via the existing #36 spec change
+        // (the emission re-reflects the chips; when the spec is already
+        // equal the emission still rebuilds a changed crop through the
+        // staleness key)
+        imageEditState.setBackgroundSpec(
+                new BackgroundSpec(preset.getDefaultBackgroundSpec()));
+        mEditorState.onNext(editorState);
+    }
+
+    /**
+     * Open the custom size dialog, prefilled from the image's stored mm
+     * pair (0 when none). A cancelled pick re-reflects the section; an OK
+     * stores the clamped mm pair per image and treats it as a preset
+     * (recomputed crop + unsaved change) — for a pair outside the catalog
+     * the DEFAULT preset's head range composes the crop.
+     */
+    private void showIdPhotoCustomSizeDialog() {
+        EditorState editorState = mEditorState.getValue();
+        if (editorState == null) {
+            return;
+        }
+        Activity activity = mNavigator.getActivity();
+        int index = editorState.mCurrentIndex;
+        int[] sizeMm = editorState.mImageEditStates.get(index).getCustomSizeMm();
+        if (mIdPhotoCustomSizeDialog == null) {
+            mIdPhotoCustomSizeDialog =
+                    new IdPhotoCustomSizeDialog(activity);
+        }
+        mIdPhotoCustomSizeDialog.show(
+                sizeMm != null ? sizeMm[0] : 0,
+                sizeMm != null ? sizeMm[1] : 0,
+                new IdPhotoCustomSizeDialog.OnCustomSizePickedListener() {
+                    @Override
+                    public void onCustomSizePicked(int widthMm, int heightMm) {
+                        if (mIsUpdatingModeControls
+                                || mProgressDialog.isWorking()) {
+                            updateModeControls(mEditorState.getValue());
+                            return;
+                        }
+                        EditorState editorState = mEditorState.getValue();
+                        if (editorState == null) {
+                            return;
+                        }
+                        int index = editorState.mCurrentIndex;
+                        ImageEditState imageEditState =
+                                editorState.mImageEditStates.get(index);
+                        float aspectRatio = (float) widthMm / (float) heightMm;
+                        float[] landmarks = getLandmarks(editorState, index);
+                        if (landmarks != null && landmarks.length >= 14) {
+                            float faceBoxHeight = landmarks[13] - landmarks[11];
+                            float eyeMidY = (landmarks[1] + landmarks[3]) / 2f;
+                            float mouthMidY = (landmarks[7] + landmarks[9]) / 2f;
+                            float crownY = IdPhotoGeometry.crownY(eyeMidY, faceBoxHeight);
+                            float chinY = IdPhotoGeometry.chinY(mouthMidY, faceBoxHeight);
+                            float centerX = (landmarks[10] + landmarks[12]) / 2f;
+                            // a Custom… mm pair outside the catalog composes
+                            // against the DEFAULT preset's head range
+                            IdPhotoPresets.Preset defaultPreset =
+                                    IdPhotoPresets.presets().get(0);
+                            imageEditState.setCropRect(IdPhotoGeometry.autoCropRect(
+                                    aspectRatio, centerX, crownY, chinY,
+                                    defaultPreset.getHeadMinPct(),
+                                    defaultPreset.getHeadMaxPct()));
+                        } else {
+                            imageEditState.setCropRect(
+                                    IdPhotoGeometry.defaultCenteredCropRect(aspectRatio));
+                        }
+                        imageEditState.setCustomSizeMm(
+                                new int[]{widthMm, heightMm});
+                        editorState.mHasUnsavedChanges = true;
+                        mEditorState.onNext(editorState);
+                    }
+
+                    @Override
+                    public void onPickCancelled() {
+                        // revert the chip selection to the stored state
+                        updateModeControls(mEditorState.getValue());
+                    }
+                });
+    }
+
+    /**
+     * Crop-drag commit from the guide overlay: store the translated
+     * normalized rect in the CURRENT image's state so the result cache
+     * becomes stale (the crop is part of the staleness key) and the
+     * authoritative rebuild triggers through the editor state emission
+     */
+    private void onIdPhotoCropCommitted(float[] cropRect) {
+        if (mProgressDialog.isWorking() || mIsUpdatingModeControls) {
+            updateModeControls(mEditorState.getValue());
+            return;
+        }
+        EditorState editorState = mEditorState.getValue();
+        if (editorState == null) {
+            return;
+        }
+        editorState.mImageEditStates.get(editorState.mCurrentIndex)
+                .setCropRect(cropRect);
+        editorState.mHasUnsavedChanges = true;
+        mEditorState.onNext(editorState);
+    }
+
+    /**
+     * Print sheet pipeline: composite the CURRENT image at the full
+     * resolution, crop + scale it to the active preset's 300-dpi pixel
+     * size, tile it onto a 4×6 inch PDF sheet and share the PDF (the
+     * sheet temp file is tracked in mLastShareFile and purged by age).
+     * A no-person image reports the no-person note instead.
+     */
+    private void printIdPhotoSheet() {
+        if (mProgressDialog.isWorking() || mIsUpdatingModeControls) {
+            return;
+        }
+        EditorState editorState = mEditorState.getValue();
+        if (editorState == null) {
+            return;
+        }
+        int index = editorState.mCurrentIndex;
+        if (!isIdPhotoEnabled(editorState, index)) {
+            return;
+        }
+        Activity activity = mNavigator.getActivity();
+        mProgressDialog.show(false, 0,
+                activity.getString(R.string.id_photo_preparing_sheet));
+        mRxDisposer.add("printIdPhotoSheet", Single.fromCallable(() ->
+                        buildIdPhotoSheet(editorState, index))
+                .subscribeOn(Schedulers.from(mExecutorService))
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe((sheetFile, throwable) -> {
+                    mProgressDialog.hide();
+                    if (throwable != null) {
+                        mLogger.e(TAG, throwable.getMessage(), throwable);
+                        Toast.makeText(activity,
+                                R.string.failed_to_load_image,
+                                Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    if (sheetFile == null) {
+                        // the no-person guard of the sheet pipeline
+                        Toast.makeText(activity, R.string.no_person_detected,
+                                Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    mLastShareFile = sheetFile;
+                    UiUtils.shareFile(activity, sheetFile,
+                            activity.getString(R.string.id_photo_print_sheet),
+                            "application/pdf");
+                }));
+    }
+
+    /**
+     * Build the print sheet of the image at the given index. Runs on a
+     * background thread: the full resolution composite over the effective
+     * (ID-opaque) background spec, cropped and scaled to the active
+     * preset's exact pixel size, tiled onto the PDF sheet.
+     *
+     * @return the written PDF sheet file, or null when the image has no
+     * person (the caller reports the no-person note)
+     * @throws IOException when the PDF write fails
+     */
+    @SuppressLint("MissingPermission")
+    private File buildIdPhotoSheet(EditorState editorState, int index)
+            throws IOException {
+        Uri uri = Uri.parse(editorState.mUris.get(index));
+        Bitmap fullBitmap = mImageHelper.decodeFullBitmap(uri);
+        Bitmap idPhoto = null;
+        try {
+            PersonSegMask mask = mPersonSegEngine.computeMask(fullBitmap);
+            try {
+                if (!mPersonSegEngine.hasPerson(mask)) {
+                    // the no-person guard: null returns to the caller which
+                    // reports the no-person note (distinct from a real
+                    // write failure)
+                    return null;
+                }
+                Bitmap composite = mPersonSegEngine.replaceBackground(fullBitmap,
+                        mask, getIdPhotoExportSpec(editorState, index));
+                try {
+                    int[] sizeMm = resolveIdPhotoSizeMm(editorState, index);
+                    float[] cropRect = getCropRect(editorState, index);
+                    if (cropRect == null) {
+                        cropRect = IdPhotoGeometry.defaultCenteredCropRect(
+                                (float) sizeMm[0] / (float) sizeMm[1]);
+                    }
+                    idPhoto = IdPhotoSheetWriter.buildIdPhotoBitmap(composite,
+                            cropRect, sizeMm[0], sizeMm[1]);
+                } finally {
+                    composite.recycle();
+                }
+            } finally {
+                mask.release();
+            }
+            File outFile = mFileHelper.createTempFile(
+                    ID_PHOTO_SHEET_PREFIX + System.currentTimeMillis() + ".pdf");
+            IdPhotoSheetWriter.writeSheet(outFile, idPhoto);
+            return outFile;
+        } finally {
+            fullBitmap.recycle();
+            if (idPhoto != null) {
+                idPhoto.recycle();
+            }
+        }
+    }
+
+    /**
+     * Reflect the CURRENT image's ID photo state in the section: the
+     * section follows the remove mode, the toggle chip the enabled state,
+     * the size chip row the stored mm pair (the DEFAULT preset chip when
+     * none is stored, the Custom… chip when the pair is outside the
+     * catalog), the warning line the first applicable composition warning
+     * and the guide overlay the crop + landmarks + hidden state. Only
+     * reached with mIsUpdatingModeControls held by the caller, so the
+     * programmatic re-checks never run the change handlers.
+     */
+    private void updateIdPhotoControls(EditorState editorState) {
+        if (mContainerIdPhoto == null || mIdPhotoGuideOverlay == null
+                || editorState == null) {
+            return;
+        }
+        int index = editorState.mCurrentIndex;
+        boolean removeMode =
+                getImageMode(editorState, index) == MODE_REMOVE_BACKGROUND;
+        boolean idEnabled = isIdPhotoEnabled(editorState, index);
+        mContainerIdPhoto.setVisibility(removeMode
+                ? View.VISIBLE : View.GONE);
+        mButtonIdPhotoToggle.setChecked(idEnabled);
+        boolean showSizeControls = removeMode && idEnabled;
+        mTextIdPhotoSizeLabel.setVisibility(showSizeControls
+                ? View.VISIBLE : View.GONE);
+        mScrollIdPhotoSize.setVisibility(showSizeControls
+                ? View.VISIBLE : View.GONE);
+        mButtonIdPhotoPrintSheet.setVisibility(idEnabled
+                ? View.VISIBLE : View.GONE);
+        int[] sizeMm = resolveIdPhotoSizeMm(editorState, index);
+        boolean presetChipMatched = false;
+        for (int i = 0; i < mToggleIdPhotoSize.getChildCount(); i++) {
+            View child = mToggleIdPhotoSize.getChildAt(i);
+            if (child instanceof MaterialButton) {
+                IdPhotoPresets.Preset preset =
+                        (IdPhotoPresets.Preset) child.getTag();
+                boolean matches = preset != null
+                        && preset.matchesSize(sizeMm[0], sizeMm[1]);
+                if (matches) {
+                    mToggleIdPhotoSize.check(child.getId());
+                    presetChipMatched = true;
+                }
+            }
+        }
+        if (!presetChipMatched) {
+            mToggleIdPhotoSize.clearChecked();
+        }
+        mButtonIdPhotoSizeCustom.setChecked(
+                editorState.mImageEditStates.get(index).getCustomSizeMm() != null
+                        && !presetChipMatched);
+        int warningRes = idEnabled
+                ? resolveIdPhotoWarning(editorState, index) : 0;
+        mTextIdPhotoWarning.setVisibility(warningRes != 0
+                ? View.VISIBLE : View.GONE);
+        if (warningRes != 0) {
+            mTextIdPhotoWarning.setText(warningRes);
+        }
+        // the overlay: visible only in the remove mode with the ID mode
+        // enabled AND on a person image (on a no-person image the dim would
+        // cover the no-person note); the compare peek hides it at the
+        // drawing level (the crop frame of the composited result would
+        // mislead over the original)
+        boolean showOverlay = showSizeControls && !Boolean.FALSE.equals(
+                editorState.mImageEditStates.get(index).getHasPerson());
+        mIdPhotoGuideOverlay.setVisibility(showOverlay
+                ? View.VISIBLE : View.GONE);
+        if (showOverlay) {
+            mIdPhotoGuideOverlay.setCropRect(getCropRect(editorState, index));
+            mIdPhotoGuideOverlay.setFaceLandmarks(
+                    getLandmarks(editorState, index));
+            mIdPhotoGuideOverlay.setHidden(
+                    mZoomPanController.isComparing());
+            syncIdPhotoOverlay();
+        }
+    }
+
+    /**
+     * Push the image view's current matrix to the guide overlay
+     * (normalized image space -> view space via
+     * {@code new Matrix(imageMatrix).preScale(bitmapW, bitmapH)}, the
+     * MagicEraser overlay sync pattern), no-op when the page or the
+     * displayed bitmap is gone
+     */
+    private void syncIdPhotoOverlay() {
+        if (mImageView == null || mIdPhotoGuideOverlay == null
+                || mDisplayBitmap == null) {
+            return;
+        }
+        Matrix matrix = new Matrix(mImageView.getImageMatrix());
+        matrix.preScale(mDisplayBitmap.getWidth(), mDisplayBitmap.getHeight());
+        mIdPhotoGuideOverlay.setMatrix(matrix);
+    }
+
+    /**
+     * The guide overlay hidden state from the page context: hidden while
+     * the compare peek is active (the overlay draws over the composited
+     * result, not the compare source), or when the CURRENT image is not in
+     * the remove mode with the ID mode enabled
+     */
+    private void syncIdPhotoOverlayHidden() {
+        if (mIdPhotoGuideOverlay == null || mEditorState == null) {
+            return;
+        }
+        EditorState editorState = mEditorState.getValue();
+        if (editorState == null) {
+            return;
+        }
+        boolean visible =
+                getImageMode(editorState, editorState.mCurrentIndex)
+                        == MODE_REMOVE_BACKGROUND
+                        && isIdPhotoEnabled(editorState, editorState.mCurrentIndex)
+                        && !Boolean.FALSE.equals(
+                        editorState.mImageEditStates.get(editorState.mCurrentIndex)
+                                .getHasPerson());
+        mIdPhotoGuideOverlay.setVisibility(visible
+                ? View.VISIBLE : View.GONE);
+        mIdPhotoGuideOverlay.setHidden(!visible
+                || (mZoomPanController != null && mZoomPanController.isComparing()));
+    }
+
     private NavBackPressResult handleBack() {
         if (mProgressDialog.isWorking()) {
             // a segmentation/prepare/save is running, the back press is ignored
@@ -1824,8 +2782,11 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
             }
             int mode = getImageMode(editorState, index);
             BackgroundSpec backgroundSpec = getBackgroundSpec(editorState, index);
+            boolean idEnabled = mode == MODE_REMOVE_BACKGROUND
+                    && isIdPhotoEnabled(editorState, index);
             boolean isPng = mode == MODE_REMOVE_BACKGROUND
-                    && backgroundSpec.getType() == BackgroundSpec.TYPE_NONE;
+                    && backgroundSpec.getType() == BackgroundSpec.TYPE_NONE
+                    && !idEnabled;
             Bitmap fullBitmap = mImageHelper.decodeFullBitmap(uri);
             Bitmap resultBitmap = null;
             try {
@@ -1838,11 +2799,35 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
                         return saveResult;
                     }
                     if (mode == MODE_REMOVE_BACKGROUND) {
-                        resultBitmap = backgroundSpec.getType()
+                        // the ID mode is an opaque-background mode: the
+                        // export substitutes the active preset's opaque
+                        // default for a TYPE_NONE spec (never a black JPEG)
+                        BackgroundSpec exportSpec = idEnabled
+                                ? getIdPhotoExportSpec(editorState, index)
+                                : backgroundSpec;
+                        resultBitmap = exportSpec.getType()
                                 == BackgroundSpec.TYPE_NONE
                                 ? mPersonSegEngine.removeBackground(fullBitmap, mask)
                                 : mPersonSegEngine.replaceBackground(fullBitmap,
-                                mask, backgroundSpec);
+                                mask, exportSpec);
+                        if (idEnabled) {
+                            // the ID export CROPS: the normalized crop rect
+                            // at the exact 300-dpi pixel size of the active
+                            // preset's mm dimensions
+                            int[] sizeMm = resolveIdPhotoSizeMm(editorState, index);
+                            float[] cropRect = getCropRect(editorState, index);
+                            if (cropRect == null) {
+                                // no usable landmarks ever: the default
+                                // centered crop of the size's aspect
+                                cropRect = IdPhotoGeometry.defaultCenteredCropRect(
+                                        (float) sizeMm[0] / (float) sizeMm[1]);
+                            }
+                            Bitmap idPhoto = IdPhotoSheetWriter.buildIdPhotoBitmap(
+                                    resultBitmap, cropRect, sizeMm[0], sizeMm[1]);
+                            resultBitmap.recycle();
+                            resultBitmap = idPhoto;
+                            saveResult.mIdPhoto = true;
+                        }
                     } else {
                         resultBitmap = mPersonSegEngine.blurBackground(fullBitmap,
                                 mask, new BlurConfig(BlurConfig.SHAPE_ELLIPSE,
@@ -1851,10 +2836,12 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
                 } finally {
                     mask.release();
                 }
-                String title = buildSavedImageTitle(index, isPng);
+                String title = idEnabled
+                        ? "idphoto_" + System.currentTimeMillis() + ".jpg"
+                        : buildSavedImageTitle(index, isPng);
                 String stringUrl = mMediaHelper.insertImage(resultBitmap, title, title,
-                        isPng ? Bitmap.CompressFormat.PNG
-                                : Bitmap.CompressFormat.JPEG,
+                        idEnabled || !isPng ? Bitmap.CompressFormat.JPEG
+                                : Bitmap.CompressFormat.PNG,
                         mSettingsSharedPreferences.getSaveQuality());
                 if (stringUrl == null) {
                     saveResult.mStatus = SaveResult.STATUS_FAILED;
@@ -1898,6 +2885,16 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
             message.append("\n").append(activity.getString(R.string.metadata_removed));
         }
         for (SaveResult saveResult : mSaveResults) {
+            // the ID photo export notes the disclaimer line, only for a
+            // SAVED export (a failed save has no artifact to disclaim)
+            if (saveResult.mIdPhoto
+                    && saveResult.mStatus == SaveResult.STATUS_SAVED) {
+                message.append("\n").append(
+                        activity.getString(R.string.id_photo_disclaimer));
+                break;
+            }
+        }
+        for (SaveResult saveResult : mSaveResults) {
             String imageLabel = activity.getString(R.string.image_number_, saveResult.mIndex + 1);
             if (saveResult.mStatus == SaveResult.STATUS_FAILED) {
                 message.append("\n").append(activity.getString(R.string.failed_to_save_, imageLabel));
@@ -1938,7 +2935,9 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
     private void proceedShareImage(Activity activity) {
         EditorState editorState = mEditorState.getValue();
         int index = editorState.mCurrentIndex;
-        boolean isPng = isTransparentRemoveMode(editorState, index);
+        boolean idEnabled = getImageMode(editorState, index) == MODE_REMOVE_BACKGROUND
+                && isIdPhotoEnabled(editorState, index);
+        boolean isPng = !idEnabled && isTransparentRemoveMode(editorState, index);
         mProgressDialog.show(false, 0, activity.getString(R.string.preparing_share));
         mRxDisposer.add("shareImage", Single.fromCallable(() ->
                         buildShareFile(editorState, index))
@@ -1953,7 +2952,8 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
                         mLastShareFile = file;
                         UiUtils.shareFile(activity, file,
                                 activity.getString(R.string.share),
-                                isPng ? "image/png" : "image/jpeg");
+                                idEnabled ? "image/jpeg"
+                                        : isPng ? "image/png" : "image/jpeg");
                     }
                 }));
     }
@@ -1981,7 +2981,9 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         ImageEditState imageEditState = editorState.mImageEditStates.get(index);
         int mode = getImageMode(editorState, index);
         BackgroundSpec backgroundSpec = getBackgroundSpec(editorState, index);
-        boolean isPng = mode == MODE_REMOVE_BACKGROUND
+        boolean idEnabled = mode == MODE_REMOVE_BACKGROUND
+                && isIdPhotoEnabled(editorState, index);
+        boolean isPng = !idEnabled && mode == MODE_REMOVE_BACKGROUND
                 && backgroundSpec.getType() == BackgroundSpec.TYPE_NONE;
         try {
             Bitmap fullBitmap = mImageHelper.decodeFullBitmap(uri);
@@ -1994,11 +2996,31 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
                     try {
                         if (mPersonSegEngine.hasPerson(mask)) {
                             if (mode == MODE_REMOVE_BACKGROUND) {
-                                resultBitmap = backgroundSpec.getType()
+                                // the ID mode is an opaque-background mode:
+                                // the export substitutes the active preset's
+                                // opaque default for a TYPE_NONE spec
+                                BackgroundSpec exportSpec = idEnabled
+                                        ? getIdPhotoExportSpec(editorState, index)
+                                        : backgroundSpec;
+                                resultBitmap = exportSpec.getType()
                                         == BackgroundSpec.TYPE_NONE
                                         ? mPersonSegEngine.removeBackground(fullBitmap, mask)
                                         : mPersonSegEngine.replaceBackground(fullBitmap,
-                                        mask, backgroundSpec);
+                                        mask, exportSpec);
+                                if (idEnabled) {
+                                    // the ID share CROPS like the save path
+                                    int[] sizeMm = resolveIdPhotoSizeMm(editorState, index);
+                                    float[] cropRect = getCropRect(editorState, index);
+                                    if (cropRect == null) {
+                                        cropRect = IdPhotoGeometry.defaultCenteredCropRect(
+                                                (float) sizeMm[0] / (float) sizeMm[1]);
+                                    }
+                                    Bitmap idPhoto = IdPhotoSheetWriter.buildIdPhotoBitmap(
+                                            resultBitmap, cropRect, sizeMm[0], sizeMm[1]);
+                                    resultBitmap.recycle();
+                                    resultBitmap = idPhoto;
+                                    isPng = false;
+                                }
                             } else {
                                 resultBitmap = mPersonSegEngine.blurBackground(fullBitmap,
                                         mask, new BlurConfig(BlurConfig.SHAPE_ELLIPSE,
@@ -2011,7 +3033,8 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
                     }
                 }
                 File outFile = mImageHelper.createImageTempFile(
-                        SHARE_FILE_PREFIX + System.currentTimeMillis()
+                        (idEnabled ? ID_PHOTO_SHARE_PREFIX : SHARE_FILE_PREFIX)
+                                + System.currentTimeMillis()
                                 + (isPng ? ".png" : ".jpg"), bitmapToShare,
                         isPng ? Bitmap.CompressFormat.PNG
                                 : Bitmap.CompressFormat.JPEG,

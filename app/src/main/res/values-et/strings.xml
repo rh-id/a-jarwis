@@ -139,4 +139,16 @@
     <string name="color_brightness">Heledus</string>
     <string name="color_top">Ülemine värv</string>
     <string name="color_bottom">Alumine värv</string>
+    <string name="id_photo">ID-foto</string>
+    <string name="id_photo_size">Suurus</string>
+    <string name="id_photo_size_custom">Kohandatud…</string>
+    <string name="id_photo_custom_width">Laius (mm)</string>
+    <string name="id_photo_custom_height">Kõrgus (mm)</string>
+    <string name="id_photo_print_sheet">Trüki leht</string>
+    <string name="id_photo_warning_head_too_small">Pea on selle suuruse jaoks liiga väike</string>
+    <string name="id_photo_warning_head_too_large">Pea on selle suuruse jaoks liiga suur</string>
+    <string name="id_photo_warning_tilted">Pea tundub kallutatud</string>
+    <string name="id_photo_warning_no_face">Nägu ei tuvastatud — kasutatakse keskmist käriget</string>
+    <string name="id_photo_disclaimer">Ametlikuks kasutamiseks kontrollige alati väljaandva asutuse nõudeid</string>
+    <string name="id_photo_preparing_sheet">Printlehe ettevalmistamine…</string>
 </resources>

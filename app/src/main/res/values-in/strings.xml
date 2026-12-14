@@ -139,4 +139,16 @@
     <string name="color_brightness">Kecerahan</string>
     <string name="color_top">Warna atas</string>
     <string name="color_bottom">Warna bawah</string>
+    <string name="id_photo">Foto ID</string>
+    <string name="id_photo_size">Ukuran</string>
+    <string name="id_photo_size_custom">Kustom…</string>
+    <string name="id_photo_custom_width">Lebar (mm)</string>
+    <string name="id_photo_custom_height">Tinggi (mm)</string>
+    <string name="id_photo_print_sheet">Cetak lembar</string>
+    <string name="id_photo_warning_head_too_small">Kepala terlalu kecil untuk ukuran ini</string>
+    <string name="id_photo_warning_head_too_large">Kepala terlalu besar untuk ukuran ini</string>
+    <string name="id_photo_warning_tilted">Kepala tampak miring</string>
+    <string name="id_photo_warning_no_face">Tidak ada wajah terdeteksi — krop tengah digunakan</string>
+    <string name="id_photo_disclaimer">Untuk penggunaan resmi, selalu periksa persyaratan foto dari otoritas penerbit</string>
+    <string name="id_photo_preparing_sheet">Menyiapkan lembar cetak…</string>
 </resources>

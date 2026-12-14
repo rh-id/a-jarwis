@@ -139,4 +139,16 @@
     <string name="color_brightness">Luminosité</string>
     <string name="color_top">Couleur du haut</string>
     <string name="color_bottom">Couleur du bas</string>
+    <string name="id_photo">Photo d\'identité</string>
+    <string name="id_photo_size">Taille</string>
+    <string name="id_photo_size_custom">Personnalisé…</string>
+    <string name="id_photo_custom_width">Largeur (mm)</string>
+    <string name="id_photo_custom_height">Hauteur (mm)</string>
+    <string name="id_photo_print_sheet">Imprimer la planche</string>
+    <string name="id_photo_warning_head_too_small">La tête est trop petite pour ce format</string>
+    <string name="id_photo_warning_head_too_large">La tête est trop grande pour ce format</string>
+    <string name="id_photo_warning_tilted">La tête semble inclinée</string>
+    <string name="id_photo_warning_no_face">Aucun visage détecté — un recadrage centré est utilisé</string>
+    <string name="id_photo_disclaimer">Pour un usage officiel, vérifiez toujours les exigences photo de l\'autorité émettrice</string>
+    <string name="id_photo_preparing_sheet">Préparation de la planche d\'impression…</string>
 </resources>

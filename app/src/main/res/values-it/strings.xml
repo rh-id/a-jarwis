@@ -139,4 +139,16 @@
     <string name="color_brightness">Luminosità</string>
     <string name="color_top">Colore in alto</string>
     <string name="color_bottom">Colore in basso</string>
+    <string name="id_photo">Fototessera</string>
+    <string name="id_photo_size">Dimensione</string>
+    <string name="id_photo_size_custom">Personalizzata…</string>
+    <string name="id_photo_custom_width">Larghezza (mm)</string>
+    <string name="id_photo_custom_height">Altezza (mm)</string>
+    <string name="id_photo_print_sheet">Stampa foglio</string>
+    <string name="id_photo_warning_head_too_small">La testa è troppo piccola per questo formato</string>
+    <string name="id_photo_warning_head_too_large">La testa è troppo grande per questo formato</string>
+    <string name="id_photo_warning_tilted">La testa risulta inclinata</string>
+    <string name="id_photo_warning_no_face">Nessun volto rilevato — viene usato un ritaglio centrato</string>
+    <string name="id_photo_disclaimer">Per uso ufficiale, verifica sempre i requisiti fotografici dell\'autorità emittente</string>
+    <string name="id_photo_preparing_sheet">Preparazione del foglio di stampa…</string>
 </resources>

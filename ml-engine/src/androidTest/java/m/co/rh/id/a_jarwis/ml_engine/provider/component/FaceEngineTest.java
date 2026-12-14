@@ -7,6 +7,7 @@ import static org.junit.Assert.assertTrue;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Color;
 import android.graphics.Rect;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -22,6 +23,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
 
+import m.co.rh.id.a_jarwis.ml_engine.model.FaceLandmarks;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.MLEngineInstance.ModelType;
 import m.co.rh.id.a_jarwis.ml_engine.provider.MLEngineTestProviderModule;
 import m.co.rh.id.a_jarwis.ml_engine.test.R;
@@ -69,6 +71,61 @@ public class FaceEngineTest {
             if (bitmap != null) {
                 bitmap.recycle();
             }
+        }
+    }
+
+    /**
+     * The landmark exposure of the ID photo flow (issue #35): the real-face
+     * fixture yields at least one landmark result whose two eyes are
+     * horizontally distinct (a sane detection, |x2-x1| beyond 15% of the
+     * face width) with a confidence score in (0, 1].
+     */
+    @Test
+    public void faceEngineDetectLandmarks() throws IOException {
+        Context context = mMLEngineProvider.getContext();
+        Bitmap bitmap = null;
+        try {
+            try (InputStream in = context.getResources().
+                    openRawResource(R.raw.abbas_kiarostami_0001)) {
+                bitmap = BitmapFactory.decodeStream(in);
+            }
+            List<FaceLandmarks> landmarkList =
+                    mFaceEngine.detectFaceLandmarks(bitmap);
+            assertTrue("at least one face with landmarks expected, got "
+                    + landmarkList.size(), landmarkList.size() >= 1);
+            FaceLandmarks first = landmarkList.get(0);
+            assertNotNull(first.getRightEye());
+            assertNotNull(first.getLeftEye());
+            assertNotNull(first.getFaceRect());
+            assertTrue("confidence in (0, 1] expected, got "
+                            + first.getConfidence(),
+                    first.getConfidence() > 0f && first.getConfidence() <= 1f);
+            float eyeDistance = Math.abs(first.getLeftEye().x
+                    - first.getRightEye().x);
+            assertTrue("eyes horizontally distinct expected (|dx|="
+                            + eyeDistance + " face width "
+                            + first.getFaceRect().width() + ")",
+                    eyeDistance > first.getFaceRect().width() * 0.15f);
+        } finally {
+            if (bitmap != null) {
+                bitmap.recycle();
+            }
+        }
+    }
+
+    /**
+     * A faceless input (flat gray) yields an EMPTY landmark list, never a
+     * fabricated result
+     */
+    @Test
+    public void faceEngineDetectLandmarks_faceless() {
+        Bitmap flat = Bitmap.createBitmap(320, 240, Bitmap.Config.ARGB_8888);
+        try {
+            flat.eraseColor(Color.GRAY);
+            assertTrue("a faceless input must yield an empty landmark list",
+                    mFaceEngine.detectFaceLandmarks(flat).isEmpty());
+        } finally {
+            flat.recycle();
         }
     }
 

@@ -139,4 +139,16 @@
     <string name="color_brightness">Helligkeit</string>
     <string name="color_top">Farbe oben</string>
     <string name="color_bottom">Farbe unten</string>
+    <string name="id_photo">Passfoto</string>
+    <string name="id_photo_size">Größe</string>
+    <string name="id_photo_size_custom">Benutzerdefiniert…</string>
+    <string name="id_photo_custom_width">Breite (mm)</string>
+    <string name="id_photo_custom_height">Höhe (mm)</string>
+    <string name="id_photo_print_sheet">Bogen drucken</string>
+    <string name="id_photo_warning_head_too_small">Der Kopf ist für diese Größe zu klein</string>
+    <string name="id_photo_warning_head_too_large">Der Kopf ist für diese Größe zu groß</string>
+    <string name="id_photo_warning_tilted">Der Kopf wirkt gekippt</string>
+    <string name="id_photo_warning_no_face">Kein Gesicht erkannt — ein zentrierter Ausschnitt wird verwendet</string>
+    <string name="id_photo_disclaimer">Prüfen Sie für die offizielle Nutzung immer die Fotoanforderungen der ausstellenden Behörde</string>
+    <string name="id_photo_preparing_sheet">Druckbogen wird vorbereitet…</string>
 </resources>
