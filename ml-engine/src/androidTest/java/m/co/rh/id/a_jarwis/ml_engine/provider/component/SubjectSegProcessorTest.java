@@ -57,7 +57,7 @@ import m.co.rh.id.aprovider.Provider;
  * License: free to use, commercial use allowed, attribution not required.
  * <p>
  * The {@link org.junit.FixMethodOrder} NAME_ASCENDING order is load-bearing
- * (the MagicEraserTest pattern): the value tests run first on the shared
+ * (the MagicEraserEngineTest pattern): the value tests run first on the shared
  * engine-cached processor and the release-contract test runs LAST,
  * deliberately freeing the engine cache first so its ~1 GB dnn workspace
  * never stacks under the directly constructed processor's own forward

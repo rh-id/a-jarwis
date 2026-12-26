@@ -64,6 +64,7 @@ class HomeWorkflow implements Serializable {
     private static final int REQUEST_CODE_IMAGE_RESTORE = 10;
     private static final int REQUEST_CODE_IMAGE_LENS_BLUR = 11;
     private static final int REQUEST_CODE_IMAGE_BACKGROUND_REMOVAL = 12;
+    private static final int REQUEST_CODE_IMAGE_REDACT = 13;
 
     private transient INavigator mNavigator;
     private transient ProviderValue<FaceEngine> mFaceEngine;
@@ -128,6 +129,18 @@ class HomeWorkflow implements Serializable {
                 startIfMagicEraserModelsAvailable(() ->
                         pickImage(REQUEST_CODE_IMAGE_MAGIC_ERASER, false)),
                 REQUEST_CODE_IMAGE_MAGIC_ERASER);
+    }
+
+    /**
+     * Start the manual redact flow: the paint-to-censor editor. The
+     * censoring runs fully on in-box OpenCV (strokes rasterized into a
+     * mask, covered with the configured style), no model download is needed.
+     * The edit works on a single image, the pick is restricted to a single
+     * one.
+     */
+    public void startRedact() {
+        requestWriteExternalStoragePermission(() ->
+                pickImage(REQUEST_CODE_IMAGE_REDACT, false), REQUEST_CODE_IMAGE_REDACT);
     }
 
     public void startAIDetect() {
@@ -397,6 +410,8 @@ class HomeWorkflow implements Serializable {
             startLensBlur();
         } else if (requestCode == REQUEST_CODE_IMAGE_BACKGROUND_REMOVAL) {
             startBackgroundRemoval();
+        } else if (requestCode == REQUEST_CODE_IMAGE_REDACT) {
+            startRedact();
         }
     }
 
@@ -414,6 +429,8 @@ class HomeWorkflow implements Serializable {
             pushPortraitEditor(data);
         } else if (requestCode == REQUEST_CODE_IMAGE_MAGIC_ERASER) {
             pushMagicEraserEditor(data);
+        } else if (requestCode == REQUEST_CODE_IMAGE_REDACT) {
+            pushRedactEditor(data);
         } else if (requestCode == REQUEST_CODE_IMAGE_AI_DETECT) {
             pushAIDetect(data);
         } else if (requestCode == REQUEST_CODE_IMAGE_RESTORE) {
@@ -497,6 +514,21 @@ class HomeWorkflow implements Serializable {
         ArrayList<String> uris = new ArrayList<>();
         uris.add(pickedUris.get(0).toString());
         mNavigator.push(Routes.MAGIC_ERASER_EDITOR_PAGE, new UriList(uris));
+    }
+
+    /**
+     * Push the interactive manual redact editor page, the edit works on a
+     * single image so only the first picked uri is taken (the magic eraser
+     * single-image pattern)
+     */
+    private void pushRedactEditor(Intent data) {
+        List<Uri> pickedUris = collectPickedUris(data);
+        if (pickedUris.isEmpty()) {
+            return;
+        }
+        ArrayList<String> uris = new ArrayList<>();
+        uris.add(pickedUris.get(0).toString());
+        mNavigator.push(Routes.REDACT_EDITOR_PAGE, new UriList(uris));
     }
 
     /**

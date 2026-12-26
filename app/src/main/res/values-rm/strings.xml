@@ -92,6 +92,14 @@
     <string name="reset">Reavi</string>
     <string name="apply_history_full">L\'archiv è plain. Memorisai u parturai il resultat per cumenzar ina nova midada.</string>
     <string name="error_insufficient_memory">Memoria insuffizienta per elavurar quest maletg</string>
+    <string name="title_redact">Zensurar</string>
+    <string name="msg_discard_redact_changes">Tias midadas da zensura n\'èn betg memorisadas. Vuls scartar las midadas?</string>
+    <string name="style_solid">Cumpact</string>
+    <string name="style_pixelate">Pixelar</string>
+    <string name="style_blur">Sfumatura</string>
+    <string name="editor_size">Grondezza</string>
+    <string name="editor_style">Stil</string>
+    <string name="editor_strength">Intensitad</string>
     <string name="title_background_removal">Allontanar il fund</string>
     <string name="detecting_subject_progress">Tschertgar il motiv…</string>
     <string name="no_subject_detected">Chattà nagin motiv clar — emprova ina foto cun in motiv principal clar</string>

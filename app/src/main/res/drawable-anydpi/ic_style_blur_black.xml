@@ -1,0 +1,19 @@
+<!--
+    Blur censor style icon: a filled circle with a halo of dots dissolving
+    off its edge, the smear the blur style softens the redacted region
+    into; styled like the other home menu icons (see ic_redact_black).
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="960"
+    android:viewportHeight="960"
+    android:tint="#333333"
+    android:alpha="0.6">
+  <path
+      android:fillColor="@android:color/white"
+      android:pathData="M770,480 a40,40 0 1 0 80,0 a40,40 0 1 0 -80,0 Z M673,713 a40,40 0 1 0 80,0 a40,40 0 1 0 -80,0 Z M440,810 a40,40 0 1 0 80,0 a40,40 0 1 0 -80,0 Z M207,713 a40,40 0 1 0 80,0 a40,40 0 1 0 -80,0 Z M110,480 a40,40 0 1 0 80,0 a40,40 0 1 0 -80,0 Z M207,247 a40,40 0 1 0 80,0 a40,40 0 1 0 -80,0 Z M440,150 a40,40 0 1 0 80,0 a40,40 0 1 0 -80,0 Z M673,247 a40,40 0 1 0 80,0 a40,40 0 1 0 -80,0 Z"/>
+  <path
+      android:fillColor="@android:color/white"
+      android:pathData="M240,480 A240,240 0 1 0 720,480 A240,240 0 1 0 240,480 Z"/>
+</vector>

@@ -10,13 +10,25 @@ import static org.junit.Assert.fail;
 
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.os.Debug;
 
+import androidx.annotation.RawRes;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
+
+import com.google.zxing.BarcodeFormat;
+import com.google.zxing.BinaryBitmap;
+import com.google.zxing.DecodeHintType;
+import com.google.zxing.MultiFormatReader;
+import com.google.zxing.NotFoundException;
+import com.google.zxing.Result;
+import com.google.zxing.RGBLuminanceSource;
+import com.google.zxing.common.HybridBinarizer;
+import com.google.zxing.multi.GenericMultipleBarcodeReader;
 
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
@@ -34,22 +46,28 @@ import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Hashtable;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
+import m.co.rh.id.a_jarwis.ml_engine.model.CensorConfig;
 import m.co.rh.id.a_jarwis.ml_engine.model.EditorStroke;
-import m.co.rh.id.a_jarwis.ml_engine.provider.component.MLEngineInstance.ModelType;
 import m.co.rh.id.a_jarwis.ml_engine.provider.MLEngineTestProviderModule;
+import m.co.rh.id.a_jarwis.ml_engine.provider.component.MLEngineInstance.ModelType;
+import m.co.rh.id.a_jarwis.ml_engine.test.R;
 import m.co.rh.id.alogger.ILogger;
 import m.co.rh.id.aprovider.Provider;
 
 /**
  * The single instrumented test class of {@link MagicEraserEngine} (one test
  * class per engine component), which will execute on an Android device
- * (models auto-downloaded via {@link ModelTestHelper}). It merged the four
- * former MagicEraser test classes and carries their four concerns:
+ * (models auto-downloaded via {@link ModelTestHelper}). It carries the
+ * concerns of the five former test classes:
  * <p>
  * - the engine round-trip: the stroke rasterization, the prompt conversion
  *   and the erase round-trip on synthetic images;
@@ -68,14 +86,30 @@ import m.co.rh.id.aprovider.Provider;
  * - the load-and-run spike of the magic eraser models: the assertions are
  *   functional only (the models load, run and return the expected
  *   shapes/content), the latency printed in the SPIKE log lines is judged by
- *   a human from the logs, never by a threshold.
+ *   a human from the logs, never by a threshold;
+ * - the manual redact censoring ({@link MagicEraserEngine#censorStrokes},
+ *   issue #30): per censor style the painted region is censored while the
+ *   pixels outside the feather halo stay byte-identical, empty strokes
+ *   return an unchanged copy, fewer strokes censor a strictly smaller area,
+ *   a censored QR code is unreadable by the independent ZXing decoder oracle
+ *   for EVERY style, and the same strokes censored at two resolutions
+ *   produce near-identical results (the capped intermediate effect
+ *   resolution keeps the preview/full parity by construction) — pure
+ *   OpenCV/Bitmap operations, NO downloaded model is needed.
+ * <p>
+ * ZXing is an independent test oracle only (androidTestImplementation), it
+ * is never part of the shipped app.
  * <p>
  * The NAME_ASCENDING method order is deliberate, it is a memory contract for
  * the memory-constrained CI emulator and not a cosmetic preference:
  * <p>
- * - computeObjectMask_segmentsRedSquare runs FIRST so the SAM memory
- *   diagnostic gets a clean no-net baseline (nothing else has loaded a net
- *   when its before-SAM heap snapshot is taken);
+ * - the censorStrokes tests of the Redact section run first; they are
+ *   model-free (pure OpenCV on synthetic images) and load no net, so they
+ *   leave the SAM memory diagnostic's clean no-net baseline intact;
+ * - computeObjectMask_segmentsRedSquare runs FIRST among the Magic Eraser
+ *   tests so the SAM memory diagnostic gets that clean no-net baseline
+ *   (nothing else has loaded a net when its before-SAM heap snapshot is
+ *   taken);
  * - inpaint_fillsSquareRegion (the LaMa-only spike) runs after the erase
  *   tests whose finally blocks released their nets, so its LaMa forward
  *   starts from an emptied processor cache on the 32-bit emulator;
@@ -90,9 +124,11 @@ import m.co.rh.id.aprovider.Provider;
 // contract in the class javadoc), do not reorder the tests for readability
 @FixMethodOrder(MethodSorters.NAME_ASCENDING)
 @RunWith(AndroidJUnit4.class)
-public class MagicEraserTest {
+public class MagicEraserEngineTest {
 
-    private static final String TAG = "MagicEraserSpikeTest";
+    private static final String TAG = "MagicEraserEngineTest";
+
+    // === Magic Eraser: SAM detect / LaMa erase ===
 
     /**
      * Synthetic photo size so the raw 1024x1024 SAM mask (the export's
@@ -117,6 +153,70 @@ public class MagicEraserTest {
     private static final int DISPLAY_WIDTH = 720;
     private static final int DISPLAY_HEIGHT = 1280;
 
+    // === Redact: censorStrokes (issue #30, model-free) ===
+
+    /**
+     * Width of the synthetic test image (landscape, min dimension = height)
+     */
+    private static final int TEST_WIDTH = 400;
+    /**
+     * Height of the synthetic test image (the min dimension, all halo
+     * distances derive from it)
+     */
+    private static final int TEST_HEIGHT = 300;
+    /**
+     * Side (px) of the plaid checker blocks of the synthetic test image
+     * (small enough that the weakest reachable censor kernel still mixes
+     * neighbouring blocks, see {@link #createPatternBitmap})
+     */
+    private static final int PATTERN_BLOCK_PX = 16;
+    /**
+     * Normalized y of the painted test stroke: a horizontal centerline
+     * across the middle
+     */
+    private static final float STROKE_Y = 0.5f;
+    /**
+     * Normalized x extent of the painted test stroke
+     */
+    private static final float STROKE_X0 = 0.25f;
+    private static final float STROKE_X1 = 0.75f;
+    /**
+     * Normalized y values of the second stroke for the "fewer strokes
+     * censor less" test: a disjoint horizontal band in the top quarter
+     */
+    private static final float SECOND_STROKE_Y = 0.15f;
+    /**
+     * Distance (fraction of the min dimension) of the "must be untouched"
+     * probe rows from the stroke centerline. Safe by construction: brush
+     * size 5 paints a 5%-of-min-dimension wide band (edge at 2.5%), the
+     * paste feather kernel is 3% (halo reaches ~1.5% beyond the edge, i.e.
+     * ~4% from the centerline), so 5% is fully outside every modified
+     * pixel.
+     */
+    private static final float OUTSIDE_HALO_FRACTION = 0.05f;
+    /**
+     * Parity base image: longest side 1280 (the engine's capped effect
+     * resolution)
+     */
+    private static final int PARITY_LONG_SIDE = 1280;
+    /**
+     * Parity scale factor of the full-resolution variant (3x the capped
+     * resolution, like a 12 MP photo against the preview)
+     */
+    private static final int PARITY_SCALE = 3;
+    /**
+     * Parity tolerance: mean absolute per-channel difference (0..255) after
+     * downscaling the big result onto the small one
+     */
+    private static final double PARITY_MEAN_ABS_DIFF_MAX = 8.0;
+    /**
+     * Parity tolerance: the fraction of pixels whose per-channel absolute
+     * difference stays within this bound must exceed
+     * {@link #PARITY_WITHIN_TOLERANCE_MIN}
+     */
+    private static final int PARITY_PER_PIXEL_DIFF_MAX = 16;
+    private static final double PARITY_WITHIN_TOLERANCE_MIN = 0.99;
+
     private static MagicEraserEngine mMagicEraserEngine;
     private static MLEngineInstance mMLEngineInstance;
     private static Provider mMLEngineProvider;
@@ -126,6 +226,9 @@ public class MagicEraserTest {
     public static void beforeAnyTest() throws IOException {
         Context appContext = InstrumentationRegistry.getInstrumentation().getTargetContext();
         mMLEngineProvider = Provider.createProvider(appContext, new MLEngineTestProviderModule());
+        // the Redact censorStrokes section below is model-free (pure
+        // OpenCV), the SAM + LaMa downloads here serve only the Magic
+        // Eraser section
         ModelTestHelper.installModels(mMLEngineProvider,
                 ModelType.EFFICIENT_SAM, ModelType.LAMA);
         // constructing the engine instance loads the OpenCV native library
@@ -166,6 +269,8 @@ public class MagicEraserTest {
         mMLEngineProvider = null;
         mLogger = null;
     }
+
+    // === Magic Eraser: SAM detect / LaMa erase ===
 
     /**
      * EfficientSAM segments the red square marked by a stroke box prompt: the
@@ -1055,5 +1160,488 @@ public class MagicEraserTest {
         String line = "SPIKE: " + message;
         mLogger.i(TAG, line);
         System.out.println(line);
+    }
+
+    // === Redact: censorStrokes (issue #30, model-free) ===
+
+    /**
+     * A non-linear plaid (checker block) test image. Non-linear structure is
+     * REQUIRED: a flat colour survives every style unchanged and a LINEAR
+     * gradient is a fixed point of a symmetric Gaussian blur (the blur of a
+     * linear ramp is the ramp itself, so the masked centerline pixel would
+     * not change and the blur assertions would be vacuous) — the 16 px
+     * checker blocks give every style something to destroy. Written in one
+     * bulk setPixels (per-pixel setPixel JNI calls would dominate the
+     * runtime at the parity test sizes).
+     */
+    private static Bitmap createPatternBitmap(int width, int height) {
+        int[] pixels = new int[width * height];
+        for (int y = 0; y < height; y++) {
+            int rowOffset = y * width;
+            for (int x = 0; x < width; x++) {
+                boolean light = ((x / PATTERN_BLOCK_PX) + (y / PATTERN_BLOCK_PX)) % 2 == 0;
+                pixels[rowOffset + x] = Color.rgb(light ? 255 : 0,
+                        light ? 0 : 255, 128);
+            }
+        }
+        Bitmap bitmap = Bitmap.createBitmap(width, height,
+                Bitmap.Config.ARGB_8888);
+        bitmap.setPixels(pixels, 0, width, 0, 0, width, height);
+        return bitmap;
+    }
+
+    /**
+     * A single horizontal stroke: brush size 5 (the thickest, 5% of the min
+     * dimension), {@link #STROKE_Y} centerline, interpolated points between
+     * the x extent
+     */
+    private static EditorStroke createCenterStroke() {
+        return createHorizontalStroke(STROKE_Y, STROKE_X0, STROKE_X1,
+                EditorStroke.BRUSH_SIZE_MAX, 16);
+    }
+
+    /**
+     * A second horizontal stroke disjoint from the center stroke (top
+     * quarter), same brush size
+     */
+    private static EditorStroke createSecondStroke() {
+        return createHorizontalStroke(SECOND_STROKE_Y, STROKE_X0, STROKE_X1,
+                EditorStroke.BRUSH_SIZE_MAX, 16);
+    }
+
+    /**
+     * Strokes covering the WHOLE image with touching bands (spacing = brush
+     * thickness = 5% of the min dimension, so no gap can hide a QR finder
+     * pattern), used by the ZXing oracle tests
+     */
+    private static ArrayList<EditorStroke> createFullCoverStrokes() {
+        ArrayList<EditorStroke> strokes = new ArrayList<>();
+        for (int i = 0; i <= 20; i++) {
+            strokes.add(createHorizontalStroke(i * 0.05f, 0f, 1f,
+                    EditorStroke.BRUSH_SIZE_MAX, 16));
+        }
+        return strokes;
+    }
+
+    /**
+     * A horizontal stroke at the given normalized y, interpolated over the
+     * given normalized x extent with the given step count
+     */
+    private static EditorStroke createHorizontalStroke(float y, float x0,
+                                                       float x1, int brushSize,
+                                                       int steps) {
+        EditorStroke stroke = new EditorStroke(brushSize);
+        for (int i = 0; i <= steps; i++) {
+            float x = x0 + (x1 - x0) * i / steps;
+            stroke.addPoint(x, y);
+        }
+        return stroke;
+    }
+
+    /**
+     * Assert the probe rows (whole rows at ± {@link #OUTSIDE_HALO_FRACTION}
+     * of the min dimension from the stroke centerline, including the stroke
+     * x-extent columns) are byte-identical between the original and the
+     * censored result.
+     */
+    private static void assertOutsideHaloUntouched(Bitmap original,
+                                                   Bitmap result) {
+        int topRow = Math.round(TEST_HEIGHT * OUTSIDE_HALO_FRACTION);
+        int bottomRow = TEST_HEIGHT - topRow - 1;
+        for (int x = 0; x < TEST_WIDTH; x++) {
+            assertEquals("the pixel above the feather halo must stay identical",
+                    original.getPixel(x, topRow), result.getPixel(x, topRow));
+            assertEquals("the pixel below the feather halo must stay identical",
+                    original.getPixel(x, bottomRow), result.getPixel(x, bottomRow));
+        }
+    }
+
+    /**
+     * Count the pixels whose colour differs (any channel) between the two
+     * bitmaps, read in one bulk copy each (per-pixel getPixel JNI calls
+     * would dominate the runtime at these sizes)
+     */
+    private static int countChangedPixels(Bitmap a, Bitmap b) {
+        int width = a.getWidth();
+        int height = a.getHeight();
+        int[] pixelsA = new int[width * height];
+        int[] pixelsB = new int[width * height];
+        a.getPixels(pixelsA, 0, width, 0, 0, width, height);
+        b.getPixels(pixelsB, 0, width, 0, 0, width, height);
+        int changed = 0;
+        for (int i = 0; i < pixelsA.length; i++) {
+            if (pixelsA[i] != pixelsB[i]) {
+                changed++;
+            }
+        }
+        return changed;
+    }
+
+    /**
+     * @return {mean absolute per-channel difference (0..255), fraction of
+     * pixels within {@link #PARITY_PER_PIXEL_DIFF_MAX}} of the two bitmaps
+     * (must share dimensions), read in one bulk copy each (per-pixel
+     * getPixel JNI calls would dominate the runtime at these sizes)
+     */
+    private static double[] parityStats(Bitmap a, Bitmap b) {
+        int width = a.getWidth();
+        int height = a.getHeight();
+        assertEquals(width, b.getWidth());
+        assertEquals(height, b.getHeight());
+        int[] pixelsA = new int[width * height];
+        int[] pixelsB = new int[width * height];
+        a.getPixels(pixelsA, 0, width, 0, 0, width, height);
+        b.getPixels(pixelsB, 0, width, 0, 0, width, height);
+        long totalDiff = 0;
+        long withinTolerance = 0;
+        for (int i = 0; i < pixelsA.length; i++) {
+            int pixelA = pixelsA[i];
+            int pixelB = pixelsB[i];
+            int diff = Math.max(
+                    Math.max(Math.abs(Color.red(pixelA) - Color.red(pixelB)),
+                            Math.abs(Color.green(pixelA) - Color.green(pixelB))),
+                    Math.abs(Color.blue(pixelA) - Color.blue(pixelB)));
+            totalDiff += diff;
+            if (diff <= PARITY_PER_PIXEL_DIFF_MAX) {
+                withinTolerance++;
+            }
+        }
+        return new double[]{(double) totalDiff / pixelsA.length,
+                (double) withinTolerance / pixelsA.length};
+    }
+
+    private static String styleName(int style) {
+        if (style == CensorConfig.STYLE_SOLID) {
+            return "solid";
+        }
+        if (style == CensorConfig.STYLE_PIXELATE) {
+            return "pixelate";
+        }
+        return "blur";
+    }
+
+    /**
+     * Decodes a raw test image resource, closing the resource stream
+     * (decodeStream does not close it, and the leaked fds showed up as
+     * "A resource failed to call close." warnings on the CI emulator).
+     */
+    private static Bitmap decodeRaw(@RawRes int resId) {
+        try (InputStream in = mMLEngineProvider.getContext().getResources().
+                openRawResource(resId)) {
+            return BitmapFactory.decodeStream(in);
+        } catch (IOException e) {
+            throw new IllegalStateException("Failed to decode raw resource", e);
+        }
+    }
+
+    /**
+     * Independent decoding oracle: read all QR payloads of the given bitmap
+     * with ZXing's MultiFormatReader (TRY_HARDER, QR_CODE only, no
+     * PURE_BARCODE), wrapped in GenericMultipleBarcodeReader so multi-code
+     * frames are enumerated. Same oracle as {@link QREngineTest}.
+     *
+     * @return the decoded texts, empty when ZXing reads nothing
+     */
+    private static List<String> readWithZxing(Bitmap bitmap) {
+        List<String> texts = new ArrayList<>();
+        int width = bitmap.getWidth();
+        int height = bitmap.getHeight();
+        int[] pixels = new int[width * height];
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height);
+        BinaryBitmap binaryBitmap = new BinaryBitmap(
+                new HybridBinarizer(new RGBLuminanceSource(width, height, pixels)));
+        try {
+            Map<DecodeHintType, Object> hints = new Hashtable<>();
+            hints.put(DecodeHintType.TRY_HARDER, Boolean.TRUE);
+            hints.put(DecodeHintType.POSSIBLE_FORMATS,
+                    Collections.singletonList(BarcodeFormat.QR_CODE));
+            MultiFormatReader reader = new MultiFormatReader();
+            reader.setHints(hints);
+            GenericMultipleBarcodeReader multiReader =
+                    new GenericMultipleBarcodeReader(reader);
+            Result[] results = multiReader.decodeMultiple(binaryBitmap, hints);
+            for (Result result : results) {
+                texts.add(result.getText());
+            }
+        } catch (NotFoundException e) {
+            // ZXing signals "nothing readable" with NotFoundException
+        }
+        return texts;
+    }
+
+    /**
+     * SOLID censoring: the masked centerline pixel becomes opaque black,
+     * the original bitmap is never modified and the probe rows outside the
+     * feather halo stay byte-identical.
+     */
+    @Test
+    public void censorStrokes_solidCoversMaskedAndKeepsOutside() {
+        Bitmap original = createPatternBitmap(TEST_WIDTH, TEST_HEIGHT);
+        int outsidePixelBefore = original.getPixel(TEST_WIDTH / 2,
+                Math.round(TEST_HEIGHT * OUTSIDE_HALO_FRACTION));
+        Bitmap result = null;
+        try {
+            result = mMagicEraserEngine.censorStrokes(original,
+                    Collections.singletonList(createCenterStroke()),
+                    new CensorConfig(CensorConfig.STYLE_SOLID,
+                            CensorConfig.STRENGTH_DEFAULT));
+            assertEquals(TEST_WIDTH, result.getWidth());
+            assertEquals(TEST_HEIGHT, result.getHeight());
+            // the masked centerline pixel: a fully opaque black overlay
+            assertEquals(Color.BLACK, result.getPixel(TEST_WIDTH / 2,
+                    Math.round(TEST_HEIGHT * STROKE_Y)));
+            // the input bitmap is never modified by this method
+            assertEquals(outsidePixelBefore, original.getPixel(TEST_WIDTH / 2,
+                    Math.round(TEST_HEIGHT * OUTSIDE_HALO_FRACTION)));
+            assertOutsideHaloUntouched(original, result);
+        } finally {
+            if (result != null) {
+                result.recycle();
+            }
+            original.recycle();
+        }
+    }
+
+    /**
+     * PIXELATE censoring: the masked centerline pixel changes (a gradient
+     * block average never equals its center pixel), the outside stays
+     * byte-identical.
+     */
+    @Test
+    public void censorStrokes_pixelateChangesMaskedAndKeepsOutside() {
+        assertMaskedChangedOutsideUntouched(CensorConfig.STYLE_PIXELATE);
+    }
+
+    /**
+     * BLUR censoring: the masked centerline pixel changes (a gradient never
+     * survives a strong blur unchanged), the outside stays byte-identical.
+     */
+    @Test
+    public void censorStrokes_blurChangesMaskedAndKeepsOutside() {
+        assertMaskedChangedOutsideUntouched(CensorConfig.STYLE_BLUR);
+    }
+
+    /**
+     * Shared body of the pixelate/blur assertions: the centerline pixel
+     * (fully inside the mask) differs from the original while the probe
+     * rows outside the feather halo are byte-identical.
+     */
+    private void assertMaskedChangedOutsideUntouched(int style) {
+        Bitmap original = createPatternBitmap(TEST_WIDTH, TEST_HEIGHT);
+        int centerBefore = original.getPixel(TEST_WIDTH / 2,
+                Math.round(TEST_HEIGHT * STROKE_Y));
+        Bitmap result = null;
+        try {
+            result = mMagicEraserEngine.censorStrokes(original,
+                    Collections.singletonList(createCenterStroke()),
+                    new CensorConfig(style, CensorConfig.STRENGTH_DEFAULT));
+            int centerAfter = result.getPixel(TEST_WIDTH / 2,
+                    Math.round(TEST_HEIGHT * STROKE_Y));
+            assertNotEquals("the masked centerline pixel must change",
+                    centerBefore, centerAfter);
+            assertOutsideHaloUntouched(original, result);
+        } finally {
+            if (result != null) {
+                result.recycle();
+            }
+            original.recycle();
+        }
+    }
+
+    /**
+     * Empty strokes: censorStrokes returns an unchanged COPY of the input
+     * (a new bitmap, byte-identical pixels).
+     */
+    @Test
+    public void censorStrokes_emptyStrokesReturnUnchangedCopy() {
+        Bitmap original = createPatternBitmap(TEST_WIDTH, TEST_HEIGHT);
+        Bitmap result = null;
+        try {
+            result = mMagicEraserEngine.censorStrokes(original,
+                    new ArrayList<>(), new CensorConfig());
+            assertNotEquals("an unchanged copy is still a new bitmap",
+                    original, result);
+            assertEquals(TEST_WIDTH, result.getWidth());
+            assertEquals(TEST_HEIGHT, result.getHeight());
+            for (int y = 0; y < TEST_HEIGHT; y += 13) {
+                for (int x = 0; x < TEST_WIDTH; x += 13) {
+                    assertEquals("the empty-strokes copy must be byte-identical",
+                            original.getPixel(x, y), result.getPixel(x, y));
+                }
+            }
+        } finally {
+            if (result != null) {
+                result.recycle();
+            }
+            original.recycle();
+        }
+    }
+
+    /**
+     * Fewer strokes censor a strictly smaller area: one stroke vs two
+     * disjoint strokes, the changed-pixel count must strictly grow.
+     */
+    @Test
+    public void censorStrokes_fewerStrokesCensorSmallerArea() {
+        Bitmap original = createPatternBitmap(TEST_WIDTH, TEST_HEIGHT);
+        Bitmap oneStrokeResult = null;
+        Bitmap twoStrokesResult = null;
+        try {
+            List<EditorStroke> oneStroke =
+                    Collections.singletonList(createCenterStroke());
+            List<EditorStroke> twoStrokes = new ArrayList<>();
+            twoStrokes.add(createCenterStroke());
+            twoStrokes.add(createSecondStroke());
+            oneStrokeResult = mMagicEraserEngine.censorStrokes(original,
+                    oneStroke, new CensorConfig(CensorConfig.STYLE_SOLID,
+                            CensorConfig.STRENGTH_DEFAULT));
+            twoStrokesResult = mMagicEraserEngine.censorStrokes(original,
+                    twoStrokes, new CensorConfig(CensorConfig.STYLE_SOLID,
+                            CensorConfig.STRENGTH_DEFAULT));
+            int oneStrokeChanged = countChangedPixels(original, oneStrokeResult);
+            int twoStrokesChanged = countChangedPixels(original, twoStrokesResult);
+            assertTrue("two strokes must censor strictly more pixels ("
+                            + twoStrokesChanged + " <= " + oneStrokeChanged + ")",
+                    twoStrokesChanged > oneStrokeChanged);
+        } finally {
+            if (oneStrokeResult != null) {
+                oneStrokeResult.recycle();
+            }
+            if (twoStrokesResult != null) {
+                twoStrokesResult.recycle();
+            }
+            original.recycle();
+        }
+    }
+
+    /**
+     * ZXing oracle (single code asset): the pristine asset decodes, then
+     * censoring the whole image with EACH style makes it undecodable.
+     */
+    @Test
+    public void censorStrokes_qrSingleUndecodableWithEveryStyle() {
+        Bitmap pristine = decodeRaw(R.raw.qr_test_code);
+        try {
+            assertTrue("the oracle precondition failed: ZXing must read the "
+                            + "pristine single-QR asset",
+                    !readWithZxing(pristine).isEmpty());
+            assertEveryStyleUndecodable(pristine);
+        } finally {
+            pristine.recycle();
+        }
+    }
+
+    /**
+     * ZXing oracle (two-code asset): both payloads decode from the pristine
+     * asset, then censoring with EACH style makes it undecodable.
+     */
+    @Test
+    public void censorStrokes_qrPairUndecodableWithEveryStyle() {
+        Bitmap pristine = decodeRaw(R.raw.qr_test_code_pair);
+        try {
+            assertTrue("the oracle precondition failed: ZXing must read the "
+                            + "pristine two-QR asset",
+                    !readWithZxing(pristine).isEmpty());
+            assertEveryStyleUndecodable(pristine);
+        } finally {
+            pristine.recycle();
+        }
+    }
+
+    /**
+     * Cover the given asset with full-coverage strokes and assert ZXing
+     * cannot decode any payload for SOLID, PIXELATE and BLUR alike.
+     */
+    private void assertEveryStyleUndecodable(Bitmap pristine) {
+        ArrayList<EditorStroke> strokes = createFullCoverStrokes();
+        int[] styles = {CensorConfig.STYLE_SOLID, CensorConfig.STYLE_PIXELATE,
+                CensorConfig.STYLE_BLUR};
+        for (int style : styles) {
+            Bitmap censored = null;
+            try {
+                censored = mMagicEraserEngine.censorStrokes(pristine, strokes,
+                        new CensorConfig(style, CensorConfig.STRENGTH_MAX));
+                assertTrue("ZXing must not read any payload from the "
+                                + styleName(style) + " censored asset",
+                        readWithZxing(censored).isEmpty());
+            } finally {
+                if (censored != null) {
+                    censored.recycle();
+                }
+            }
+        }
+    }
+
+    /**
+     * Preview/full-resolution parity: the same strokes censored on a
+     * capped-resolution (1280 long side) base and on a 3x base produce
+     * near-identical results (the capped intermediate effect resolution is
+     * identical for both calls by construction, only the stroke
+     * rasterization's LINE_AA and thickness rounding differ across the
+     * resolutions). The big result is downscaled onto the small result
+     * before the pixel comparison, and the tolerance is generous (mean abs
+     * diff < 8/255, > 99% of the pixels within 16/255).
+     */
+    @Test
+    public void censorStrokes_previewAndFullResolutionParity() {
+        int parityWidth = PARITY_LONG_SIDE;
+        int parityHeight = PARITY_LONG_SIDE * 3 / 4;
+        Bitmap baseSmall = createPatternBitmap(parityWidth, parityHeight);
+        Bitmap baseBig = null;
+        List<EditorStroke> strokes = new ArrayList<>();
+        strokes.add(createCenterStroke());
+        strokes.add(createSecondStroke());
+        try {
+            baseBig = Bitmap.createScaledBitmap(baseSmall,
+                    parityWidth * PARITY_SCALE, parityHeight * PARITY_SCALE,
+                    true);
+            int[] styles = {CensorConfig.STYLE_BLUR, CensorConfig.STYLE_PIXELATE};
+            for (int style : styles) {
+                CensorConfig config = new CensorConfig(style,
+                        CensorConfig.STRENGTH_DEFAULT);
+                Bitmap smallResult = null;
+                Bitmap bigResult = null;
+                Bitmap bigResultDownscaled = null;
+                try {
+                    smallResult = mMagicEraserEngine.censorStrokes(baseSmall,
+                            strokes, config);
+                    bigResult = mMagicEraserEngine.censorStrokes(baseBig,
+                            strokes, config);
+                    assertEquals(parityWidth * PARITY_SCALE,
+                            bigResult.getWidth());
+                    assertEquals(parityHeight * PARITY_SCALE,
+                            bigResult.getHeight());
+                    bigResultDownscaled = Bitmap.createScaledBitmap(bigResult,
+                            parityWidth, parityHeight, true);
+                    double[] parity = parityStats(smallResult,
+                            bigResultDownscaled);
+                    assertTrue("the " + styleName(style)
+                                    + " parity mean abs diff must stay below "
+                                    + PARITY_MEAN_ABS_DIFF_MAX + " (was "
+                                    + parity[0] + ")",
+                            parity[0] < PARITY_MEAN_ABS_DIFF_MAX);
+                    assertTrue("the " + styleName(style)
+                                    + " parity within-tolerance fraction must exceed "
+                                    + PARITY_WITHIN_TOLERANCE_MIN + " (was "
+                                    + parity[1] + ")",
+                            parity[1] > PARITY_WITHIN_TOLERANCE_MIN);
+                } finally {
+                    if (smallResult != null) {
+                        smallResult.recycle();
+                    }
+                    if (bigResult != null) {
+                        bigResult.recycle();
+                    }
+                    if (bigResultDownscaled != null) {
+                        bigResultDownscaled.recycle();
+                    }
+                }
+            }
+        } finally {
+            if (baseBig != null) {
+                baseBig.recycle();
+            }
+            baseSmall.recycle();
+        }
     }
 }

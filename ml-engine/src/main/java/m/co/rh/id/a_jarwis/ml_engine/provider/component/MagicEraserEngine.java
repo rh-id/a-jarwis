@@ -18,6 +18,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import m.co.rh.id.a_jarwis.ml_engine.model.CensorConfig;
 import m.co.rh.id.a_jarwis.ml_engine.model.CancelledCheck;
 import m.co.rh.id.a_jarwis.ml_engine.model.EditorStroke;
 import m.co.rh.id.a_jarwis.ml_engine.model.StrokeBatch;
@@ -132,6 +133,54 @@ public class MagicEraserEngine {
      * the min dimension, size 5 ~5%
      */
     private static final float BRUSH_THICKNESS_SCALE = 0.01f;
+    /**
+     * Resolution cap (longest side) of the intermediate image the
+     * pixelate/blur censor effect ({@link #censorStrokes}) is computed on:
+     * the effect is built at this capped resolution and upscaled to the
+     * target size afterwards. The cap makes the effect IDENTICAL for a
+     * preview call and a full-resolution call of the same image — both
+     * sides derive the same capped dimensions from their target size, so
+     * the relative censor strength matches by construction (an unclamped
+     * full-resolution kernel would scale with the image size and censor
+     * the full-res save differently from the preview the user approved;
+     * it would also be computationally infeasible: an unclamped Gaussian
+     * kernel on a 12 MP input is orders of magnitude slower than the capped
+     * equivalent). PREVIEW_MAX_DIM of the redact editor equals this cap, so
+     * a 1280+ px image resolves to exactly the same capped plane on both
+     * paths and a smaller image stays uncapped (identical, uncapped
+     * dimensions) on both paths.
+     */
+    private static final int CENSOR_EFFECT_MAX_DIM = 1280;
+    /**
+     * Pixelate block size of the censor effect relative to the capped
+     * intermediate min dimension per strength step (see {@link CensorConfig}
+     * strength 1..5): strength 1 gives ~4% of the min dimension (a subtle
+     * fine mosaic), strength 5 gives ~20% (a heavy coarse mosaic). The
+     * blocks must clearly exceed the text x-height / QR module size of the
+     * censored region so the mosaic destroys content, not just softens it
+     * (the instrumented oracle test reads a censored QR code with ZXing to
+     * pin this).
+     */
+    private static final float CENSOR_PIXELATE_BLOCK_SCALE = 0.04f;
+    /**
+     * Gaussian kernel size of the blur censor effect relative to the capped
+     * intermediate min dimension per strength step (see {@link CensorConfig}
+     * strength 1..5): strength 1 gives ~6% of the min dimension, strength 5
+     * gives ~30% (a heavy, content-destroying blur — the QR-censor
+     * effectiveness precedent of this repo blurs with kernel factors of
+     * 0.35..1.0 of the censored region, a gentle image-sharpening-style
+     * blur does NOT make a censored code unreadable, the instrumented
+     * oracle test reads a censored QR code with ZXing to pin this)
+     */
+    private static final float CENSOR_BLUR_KERNEL_SCALE = 0.06f;
+    /**
+     * Sigma of the blur censor effect Gaussian relative to its kernel size,
+     * the same kernel*0.5 discipline as the face/QR censor blur (see
+     * FaceEngine BLUR_SIGMA_SCALE): an explicit sigma of kernel/2 gives the
+     * heavy censor blur, letting OpenCV derive the sigma from the kernel
+     * (kernel/4) would halve the effective blur radius
+     */
+    private static final float CENSOR_BLUR_SIGMA_SCALE = 0.5f;
 
     /**
      * Feather width of the SAM mask relative to the actual raw mask plane
@@ -915,6 +964,224 @@ public class MagicEraserEngine {
      */
     public Bitmap toOverlayBitmap(MagicEraserMask mask) {
         return toOverlayBitmapImpl(mask.mMask);
+    }
+
+    /**
+     * Censor the painted strokes of the manual redact editor (issue #30):
+     * the strokes are rasterized into a mask and the masked area is covered
+     * with the configured censor style — SOLID (an opaque black overlay),
+     * PIXELATE (a mosaic of the average block colours) or BLUR (a strong
+     * Gaussian blur) — no ML model is involved, the effect is pure OpenCV.
+     * <p>
+     * The pixelate/blur effect is computed at a capped intermediate
+     * resolution (longest side ≤ {@link #CENSOR_EFFECT_MAX_DIM}, see the
+     * constant javadoc) and upscaled to the target size afterwards, which
+     * keeps the effect identical for a preview call and a full-resolution
+     * call of the same image (the relative censor strength matches by
+     * construction).
+     * <p>
+     * The paste-back follows the erase pipeline's discipline (see
+     * {@link #eraseRegion}): the rasterized mask is binarized at
+     * {@link #MASK_BINARY_THRESHOLD} for the copy and feathered with a
+     * small Gaussian (the {@link #PASTE_FEATHER_SCALE} semantics of the
+     * paste-back) so the censor boundary is not a visible hard edge — the
+     * feather smooths the mask boundary only, the interior is a hard
+     * masked copy.
+     *
+     * @param bitmap  bitmap to be censored, never modified and never
+     *                recycled by this method
+     * @param strokes user strokes in normalized 0..1 coordinates drawn over
+     *                the bitmap
+     * @param config  the censor style and strength, null or an out-of-range
+     *                config falls back to the {@link CensorConfig} default
+     * @return a copy of the input with the stroke-defined mask censored per
+     * config (an unchanged copy when the strokes list is empty or rasterizes
+     * to nothing), the caller owns it and must recycle() it
+     */
+    public synchronized Bitmap censorStrokes(Bitmap bitmap,
+                                             List<EditorStroke> strokes,
+                                             CensorConfig config) {
+        // resolve the engine instance FIRST: its constructor ran
+        // OpenCVLoader.initLocal(), so every native call below has OpenCV
+        // loaded (the documented engine pattern of this class)
+        mMLEngine.get();
+        CensorConfig censorConfig = config == null
+                ? new CensorConfig() : config.normalize();
+        Bitmap result = bitmap.copy(Bitmap.Config.ARGB_8888, true);
+        if (strokes == null || strokes.isEmpty()) {
+            // nothing painted at all, the unchanged copy is returned without
+            // touching OpenCV
+            return result;
+        }
+        Mat mask = null;
+        Mat rgba = null;
+        Mat hardMask = null;
+        Mat featheredMask = null;
+        Mat effectCapped = null;
+        Mat effectRgba = null;
+        try {
+            // the smallest-brush tap rasterizes far below the erase
+            // pipeline's MIN_MASK_AREA_RATIO, so the censor guard is a plain
+            // "did the strokes paint anything" sum check — a 0.2% area ratio
+            // gate would silently ignore a smallest-brush tap
+            mask = rasterizeMask(strokes, bitmap.getWidth(), bitmap.getHeight());
+            if (Core.sumElems(mask).val[0] == 0) {
+                // nothing painted (empty strokes list or no stroke point),
+                // an unchanged copy is still a new bitmap owned by the caller
+                return result;
+            }
+            rgba = new Mat();
+            Utils.bitmapToMat(result, rgba);
+            // binarize the mask for the hard masked copy (Core.compare
+            // instead of Imgproc.threshold, see eraseRegion for the bindings
+            // reasoning). Same semantics as THRESH_BINARY at 127:
+            // pixel > 127 becomes 255, everything else 0
+            hardMask = new Mat();
+            Core.compare(mask, new Scalar(MASK_BINARY_THRESHOLD),
+                    hardMask, Core.CMP_GT);
+            // feather the paste-back mask like the erase paste-back does:
+            // the feather lives only at the paste boundary
+            int featherKernel = toOdd(Math.round(
+                    Math.min(bitmap.getWidth(), bitmap.getHeight())
+                            * PASTE_FEATHER_SCALE));
+            featheredMask = new Mat();
+            Imgproc.GaussianBlur(hardMask, featheredMask,
+                    new Size(featherKernel, featherKernel), 0);
+            if (censorConfig.getStyle() == CensorConfig.STYLE_SOLID) {
+                // no effect image needed: an opaque black overlay covers the
+                // masked pixels directly
+                effectRgba = new Mat(bitmap.getHeight(), bitmap.getWidth(),
+                        rgba.type(), new Scalar(0, 0, 0, 255));
+            } else {
+                // build the effect at the capped resolution (identical for
+                // preview and full-resolution calls, see the constant
+                // javadoc), then upscale it to the target size
+                int cappedWidth;
+                int cappedHeight;
+                if (Math.max(bitmap.getWidth(), bitmap.getHeight())
+                        > CENSOR_EFFECT_MAX_DIM) {
+                    double scale = (double) CENSOR_EFFECT_MAX_DIM
+                            / Math.max(bitmap.getWidth(), bitmap.getHeight());
+                    cappedWidth = Math.max(1,
+                            (int) Math.round(bitmap.getWidth() * scale));
+                    cappedHeight = Math.max(1,
+                            (int) Math.round(bitmap.getHeight() * scale));
+                } else {
+                    cappedWidth = bitmap.getWidth();
+                    cappedHeight = bitmap.getHeight();
+                }
+                Mat capped = new Mat();
+                Imgproc.resize(rgba, capped,
+                        new Size(cappedWidth, cappedHeight),
+                        0, 0, Imgproc.INTER_AREA);
+                if (censorConfig.getStyle() == CensorConfig.STYLE_PIXELATE) {
+                    // mosaic: resize the capped image down to one pixel per
+                    // block (averaging) and back up without interpolation so
+                    // the blocks stay crisp, the upscale of the whole effect
+                    // below repeats the same nearest-neighbour step
+                    int block = censorPixelateBlockSize(
+                            Math.min(cappedWidth, cappedHeight),
+                            censorConfig.getStrength());
+                    int mosaicWidth = Math.max(1, cappedWidth / block);
+                    int mosaicHeight = Math.max(1, cappedHeight / block);
+                    Mat mosaic = new Mat();
+                    try {
+                        Imgproc.resize(capped, mosaic,
+                                new Size(mosaicWidth, mosaicHeight),
+                                0, 0, Imgproc.INTER_AREA);
+                        Imgproc.resize(mosaic, capped,
+                                new Size(cappedWidth, cappedHeight),
+                                0, 0, Imgproc.INTER_NEAREST);
+                    } finally {
+                        mosaic.release();
+                    }
+                } else {
+                    // blur: Gaussian on the capped plane, the kernel scales
+                    // with the capped min dimension (not the target size,
+                    // that would break the preview/full parity). The Gaussian
+                    // writes into a fresh Mat (in-place aliasing dst == src
+                    // is not guaranteed by these bindings, same discipline as
+                    // the Core.max merge in computeObjectMask) and the
+                    // blurred plane replaces the capped one
+                    int kernel = censorBlurKernelSize(
+                            Math.min(cappedWidth, cappedHeight),
+                            censorConfig.getStrength());
+                    Mat blurred = new Mat();
+                    try {
+                        Imgproc.GaussianBlur(capped, blurred,
+                                new Size(kernel, kernel),
+                                kernel * CENSOR_BLUR_SIGMA_SCALE);
+                    } catch (RuntimeException | OutOfMemoryError e) {
+                        blurred.release();
+                        capped.release();
+                        throw e;
+                    }
+                    capped.release();
+                    capped = blurred;
+                }
+                effectCapped = capped;
+                effectRgba = new Mat();
+                // INTER_NEAREST for the pixelate keeps the mosaic blocks
+                // crisp through the upscale, INTER_LINEAR smooths the blur
+                Imgproc.resize(effectCapped, effectRgba,
+                        new Size(bitmap.getWidth(), bitmap.getHeight()),
+                        0, 0,
+                        censorConfig.getStyle() == CensorConfig.STYLE_PIXELATE
+                                ? Imgproc.INTER_NEAREST
+                                : Imgproc.INTER_LINEAR);
+            }
+            // paste the effect only over the masked pixels: the feathered
+            // mask blends the censor boundary into the surrounding image
+            Core.copyTo(effectRgba, rgba, featheredMask);
+            Utils.matToBitmap(rgba, result);
+        } catch (RuntimeException | OutOfMemoryError e) {
+            result.recycle();
+            throw e;
+        } finally {
+            if (mask != null) {
+                mask.release();
+            }
+            if (rgba != null) {
+                rgba.release();
+            }
+            if (hardMask != null) {
+                hardMask.release();
+            }
+            if (featheredMask != null) {
+                featheredMask.release();
+            }
+            if (effectCapped != null) {
+                effectCapped.release();
+            }
+            if (effectRgba != null) {
+                effectRgba.release();
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Pixelate block size for a capped plane of the given min dimension at
+     * the given strength: {@link #CENSOR_PIXELATE_BLOCK_SCALE} of the min
+     * dimension per strength step, clamped to at least 2 px so even the
+     * smallest strength produces a visible (subtle) mosaic.
+     */
+    private static int censorPixelateBlockSize(int cappedMinDimension,
+                                               int strength) {
+        return Math.max(2, Math.round(
+                cappedMinDimension * CENSOR_PIXELATE_BLOCK_SCALE * strength));
+    }
+
+    /**
+     * Gaussian kernel size for a capped plane of the given min dimension at
+     * the given strength: {@link #CENSOR_BLUR_KERNEL_SCALE} of the min
+     * dimension per strength step, forced to a positive odd size (OpenCV
+     * requires a positive odd kernel, same as the {@link #toOdd} helper).
+     */
+    private static int censorBlurKernelSize(int cappedMinDimension,
+                                            int strength) {
+        return toOdd(Math.round(
+                cappedMinDimension * CENSOR_BLUR_KERNEL_SCALE * strength));
     }
 
     /**

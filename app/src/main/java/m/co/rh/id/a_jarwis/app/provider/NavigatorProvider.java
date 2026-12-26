@@ -28,6 +28,7 @@ import m.co.rh.id.a_jarwis.app.ui.page.editor.MagicEraserEditorPage;
 import m.co.rh.id.a_jarwis.app.ui.page.editor.PortraitEditorPage;
 import m.co.rh.id.a_jarwis.app.ui.page.editor.QRCensorEditorPage;
 import m.co.rh.id.a_jarwis.app.ui.page.editor.PhotoRestoreEditorPage;
+import m.co.rh.id.a_jarwis.app.ui.page.editor.RedactEditorPage;
 import m.co.rh.id.a_jarwis.app.ui.page.editor.StyleEditorPage;
 import m.co.rh.id.a_jarwis.base.constants.Routes;
 import m.co.rh.id.a_jarwis.settings.ui.page.SettingsPage;
@@ -73,6 +74,7 @@ public class NavigatorProvider implements ProviderDisposable {
         navMap.put(Routes.PORTRAIT_EDITOR_PAGE, (args, activity) -> new PortraitEditorPage());
         navMap.put(Routes.LENS_BLUR_EDITOR_PAGE, (args, activity) -> new LensBlurEditorPage());
         navMap.put(Routes.MAGIC_ERASER_EDITOR_PAGE, (args, activity) -> new MagicEraserEditorPage());
+        navMap.put(Routes.REDACT_EDITOR_PAGE, (args, activity) -> new RedactEditorPage());
         navMap.put(Routes.BACKGROUND_REMOVAL_EDITOR_PAGE,
                 (args, activity) -> new BackgroundRemovalEditorPage());
         navMap.put(Routes.STYLE_EDITOR_PAGE, (args, activity) -> new StyleEditorPage());

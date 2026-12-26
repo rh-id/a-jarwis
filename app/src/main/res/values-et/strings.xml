@@ -92,6 +92,14 @@
     <string name="reset">Lähtesta</string>
     <string name="apply_history_full">Ajalugu on täis. Salvesta või jaga tulemust, et alustada uut muudatust.</string>
     <string name="error_insufficient_memory">Mälu ei piisa selle pildi töötlemiseks</string>
+    <string name="title_redact">Mustaks katmine</string>
+    <string name="msg_discard_redact_changes">Teie mustaks katmise muudatused pole salvestatud. Kas loobuda muudatustest?</string>
+    <string name="style_solid">Ühtlane</string>
+    <string name="style_pixelate">Pikseldamine</string>
+    <string name="style_blur">Hägustus</string>
+    <string name="editor_size">Suurus</string>
+    <string name="editor_style">Stiil</string>
+    <string name="editor_strength">Tugevus</string>
     <string name="title_background_removal">Eemalda taust</string>
     <string name="detecting_subject_progress">Tuvastatakse suvandit…</string>
     <string name="no_subject_detected">Selget põhisuvandit ei tuvastatud — proovige fotot, kus peamine objekt on selgelt eristatav</string>

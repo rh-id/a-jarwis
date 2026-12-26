@@ -1,0 +1,16 @@
+<!--
+    Pixelate censor style icon: a 2x2 grid of small squares, the mosaic the
+    pixelate style breaks the redacted region into; styled like the other
+    home menu icons (see ic_redact_black).
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="960"
+    android:viewportHeight="960"
+    android:tint="#333333"
+    android:alpha="0.6">
+  <path
+      android:fillColor="@android:color/white"
+      android:pathData="M200,200 H460 V460 H200 Z M500,200 H760 V460 H500 Z M200,500 H460 V760 H200 Z M500,500 H760 V760 H500 Z"/>
+</vector>

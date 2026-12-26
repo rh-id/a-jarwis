@@ -92,6 +92,14 @@
     <string name="reset">Reimposta</string>
     <string name="apply_history_full">La cronologia è piena. Salvare o condividere il risultato per iniziare una nuova modifica.</string>
     <string name="error_insufficient_memory">Memoria insufficiente per elaborare questa immagine</string>
+    <string name="title_redact">Oscura</string>
+    <string name="msg_discard_redact_changes">Le modifiche di oscuramento non sono state salvate. Vuoi scartare le modifiche?</string>
+    <string name="style_solid">Pieno</string>
+    <string name="style_pixelate">Pixelato</string>
+    <string name="style_blur">Sfocatura</string>
+    <string name="editor_size">Dimensione</string>
+    <string name="editor_style">Stile</string>
+    <string name="editor_strength">Intensità</string>
     <string name="title_background_removal">Rimuovi sfondo</string>
     <string name="detecting_subject_progress">Rilevamento del soggetto…</string>
     <string name="no_subject_detected">Nessun soggetto chiaro rilevato — prova una foto con un soggetto principale distinto</string>

@@ -79,6 +79,8 @@ public class HomePage extends StatefulView<Activity> implements RequireComponent
         portraitButton.setOnClickListener(this);
         Button magicEraserButton = rootLayout.findViewById(R.id.button_magic_eraser);
         magicEraserButton.setOnClickListener(this);
+        Button redactButton = rootLayout.findViewById(R.id.button_redact);
+        redactButton.setOnClickListener(this);
         Button aiDetectButton = rootLayout.findViewById(R.id.button_ai_detect);
         aiDetectButton.setOnClickListener(this);
         Button restoreButton = rootLayout.findViewById(R.id.button_photo_restore);
@@ -140,6 +142,8 @@ public class HomePage extends StatefulView<Activity> implements RequireComponent
             mWorkflow.startPortrait();
         } else if (id == R.id.button_magic_eraser) {
             mWorkflow.startMagicEraser();
+        } else if (id == R.id.button_redact) {
+            mWorkflow.startRedact();
         } else if (id == R.id.button_ai_detect) {
             mWorkflow.startAIDetect();
         } else if (id == R.id.button_photo_restore) {

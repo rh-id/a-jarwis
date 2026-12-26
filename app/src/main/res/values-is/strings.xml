@@ -92,6 +92,14 @@
     <string name="reset">Endurstilla</string>
     <string name="apply_history_full">Ferillinn er fullur. Vistaðu eða deildu niðurstöðunni til að byrja nýja breytingu.</string>
     <string name="error_insufficient_memory">Ekki nægt minni til að vinna úr þessari mynd</string>
+    <string name="title_redact">Svartun</string>
+    <string name="msg_discard_redact_changes">Breytingarnar þínar á svartun hafa ekki verið vistaðar. Viltu henda breytingum?</string>
+    <string name="style_solid">Samleitt</string>
+    <string name="style_pixelate">Pixlun</string>
+    <string name="style_blur">Móðun</string>
+    <string name="editor_size">Stærð</string>
+    <string name="editor_style">Stíll</string>
+    <string name="editor_strength">Styrkur</string>
     <string name="title_background_removal">Fjarlægja bakgrunn</string>
     <string name="detecting_subject_progress">Greini efnivið…</string>
     <string name="no_subject_detected">Engin greinileg aðalmynd fannst — reyndu ljósmynd með greinilegum aðalviðfangsefnum</string>

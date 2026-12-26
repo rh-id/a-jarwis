@@ -15,7 +15,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content" />
 
-        <!-- the scrollable home menu: the 10-tile grid overflows small
+        <!-- the scrollable home menu: the 11-tile grid overflows small
              screens (e.g. 720x1280), the scroll view takes the space
              below the fixed app bar -->
         <ScrollView
@@ -72,6 +72,17 @@
                     android:gravity="center"
                     android:text="@string/title_magic_eraser"
                     app:icon="@drawable/ic_magic_eraser_black" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/button_redact"
+                    style="@style/Theme.Asnapblur.HomeMenuButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_columnWeight="1"
+                    android:layout_gravity="fill"
+                    android:gravity="center"
+                    android:text="@string/title_redact"
+                    app:icon="@drawable/ic_redact_black" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/button_ai_detect"

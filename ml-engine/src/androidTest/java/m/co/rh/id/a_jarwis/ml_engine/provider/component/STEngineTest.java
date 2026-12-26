@@ -226,7 +226,7 @@ public class STEngineTest {
             // the released net wrapper is deleted by its finalizer, nudge
             // the runtime so the native reclamation happens here instead of
             // an arbitrary later GC (same hygiene as the engine release
-            // tests of MagicEraserTest)
+            // tests of MagicEraserEngineTest)
             System.gc();
             Runtime.getRuntime().runFinalization();
         }

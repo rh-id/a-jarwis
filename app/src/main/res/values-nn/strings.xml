@@ -92,6 +92,14 @@
     <string name="reset">Tilbakestill</string>
     <string name="apply_history_full">Historikken er full. Lagra eller del resultatet for å starte ei ny endring.</string>
     <string name="error_insufficient_memory">Ikkje nok minne til å handsame dette biletet</string>
+    <string name="title_redact">Sverting</string>
+    <string name="msg_discard_redact_changes">Svertingendringane dine er ikkje lagra. Vil du forkaste endringane?</string>
+    <string name="style_solid">Helfylt</string>
+    <string name="style_pixelate">Pikseler</string>
+    <string name="style_blur">Uklar</string>
+    <string name="editor_size">Storleik</string>
+    <string name="editor_style">Stil</string>
+    <string name="editor_strength">Styrke</string>
     <string name="title_background_removal">Fjern bakgrunn</string>
     <string name="detecting_subject_progress">Finn motiv…</string>
     <string name="no_subject_detected">Ingen tydeleg hovudmotiv funne — prøv eit bilete med eit tydeleg hovudmotiv</string>

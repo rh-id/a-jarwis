@@ -50,7 +50,7 @@ import m.co.rh.id.aprovider.Provider;
  * <p>
  * The {@link org.junit.FixMethodOrder} NAME_ASCENDING order only matters
  * when the class runs in a single instrumentation process (the
- * MagicEraserTest pattern): the release/recreate test runs LAST — it frees
+ * MagicEraserEngineTest pattern): the release/recreate test runs LAST — it frees
  * the cached processor mid-test and re-parses the model through the
  * engine's bounded native-heap settle, so it must not stack its second
  * parse under any other test's live workspace on the memory-constrained
