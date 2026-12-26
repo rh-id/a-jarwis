@@ -61,6 +61,7 @@ import m.co.rh.id.a_jarwis.base.provider.component.helper.ImageHelper;
 import m.co.rh.id.a_jarwis.base.rx.RxDisposer;
 import m.co.rh.id.a_jarwis.ml_engine.model.QRDecodeResult;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.QREngine;
+import m.co.rh.id.a_jarwis.settings.provider.component.LinkOpener;
 import m.co.rh.id.alogger.ILogger;
 import m.co.rh.id.anavigator.NavRoute;
 import m.co.rh.id.anavigator.StatefulView;
@@ -178,7 +179,8 @@ public class QRScannerPage extends StatefulView<Activity> implements RequireComp
     /**
      * RecyclerView adapter of the decoded lines, each row shows the decoded
      * text with a copy action; URLs inside the text are native link spans
-     * (Linkify + LinkMovementMethod) and open through their span tap.
+     * (Linkify + LinkMovementMethod) routed through {@link LinkOpener}, so a
+     * tapped link honors the "Open links in" preference.
      */
     private static class ScanResultAdapter extends RecyclerView.Adapter<ScanResultAdapter.ResultViewHolder> {
 
@@ -191,9 +193,11 @@ public class QRScannerPage extends StatefulView<Activity> implements RequireComp
 
         private final ArrayList<String> mLines;
         private final ResultListener mListener;
+        private final LinkOpener mLinkOpener;
 
-        private ScanResultAdapter(ArrayList<String> lines, ResultListener listener) {
+        private ScanResultAdapter(ArrayList<String> lines, LinkOpener linkOpener, ResultListener listener) {
             mLines = lines;
+            mLinkOpener = linkOpener;
             mListener = listener;
         }
 
@@ -215,6 +219,9 @@ public class QRScannerPage extends StatefulView<Activity> implements RequireComp
             holder.mTextResult.setText(text);
             Linkify.addLinks(holder.mTextResult, Linkify.WEB_URLS);
             holder.mTextResult.setMovementMethod(LinkMovementMethod.getInstance());
+            // swap the Linkify-created URLSpans for ones that route through
+            // LinkOpener, so a tapped link honors the "Open links in" preference
+            mLinkOpener.routeUrlSpans(holder.mTextResult);
             holder.mTextResult.setOnTouchListener(mLinkTouchDelegate);
             holder.mButtonCopy.setOnClickListener(view -> mListener.onCopyLine(
                     holder.getBindingAdapterPosition()));
@@ -293,6 +300,7 @@ public class QRScannerPage extends StatefulView<Activity> implements RequireComp
     private transient ExecutorService mExecutorService;
     private transient RxDisposer mRxDisposer;
     private transient ImageHelper mImageHelper;
+    private transient LinkOpener mLinkOpener;
 
     // view
     private transient MaterialToolbar mToolbar;
@@ -349,6 +357,7 @@ public class QRScannerPage extends StatefulView<Activity> implements RequireComp
         mExecutorService = mSvProvider.get(ExecutorService.class);
         mRxDisposer = mSvProvider.get(RxDisposer.class);
         mImageHelper = mSvProvider.get(ImageHelper.class);
+        mLinkOpener = mSvProvider.get(LinkOpener.class);
         mQrEngine = mSvProvider.get(QREngine.class);
         mDecoding = new AtomicBoolean(false);
     }
@@ -379,7 +388,7 @@ public class QRScannerPage extends StatefulView<Activity> implements RequireComp
             scannerState.mResultLines = new ArrayList<>();
             mScannerState.onNext(scannerState);
         }
-        mResultAdapter = new ScanResultAdapter(scannerState.mResultLines,
+        mResultAdapter = new ScanResultAdapter(scannerState.mResultLines, mLinkOpener,
                 new ScanResultAdapter.ResultListener() {
                     @Override
                     public void onCopyLine(int position) {
@@ -449,6 +458,7 @@ public class QRScannerPage extends StatefulView<Activity> implements RequireComp
         mExecutorService = null;
         mRxDisposer = null;
         mImageHelper = null;
+        mLinkOpener = null;
     }
 
     @Override

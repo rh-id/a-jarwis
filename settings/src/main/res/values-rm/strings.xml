@@ -17,6 +17,7 @@
     <string name="donation_pitch">Sustegnair il developpadur cun in cafe</string>
     <string name="donation_other_apps">Autras apps dal developpadur: %s</string>
     <string name="donation_thank_you">Grazia fitg per Voss sustegn</string>
+    <string name="donation_opencode_gift_pitch">Regala in abunament OpenCode Go a rh-apps@proton.me — vegn duvrà per il svilup open source da questa ed autras apps</string>
     <string name="title_no_record">Nagin register</string>
     <string name="storage_title">Memoria</string>
     <string name="storage_total_downloaded">Total telechargià: %1$s</string>
@@ -41,4 +42,8 @@
     <string name="msg_storage_download_failed">Error tar il telechargiar dal model</string>
     <string name="storage_download_progress">En telechargiament… %1$d%%</string>
     <string name="settings_storage_download_unmetered_only">Telechargiar models mo sur Wi-Fi</string>
+    <string name="menu_open_links_in">Avrir las colliaziuns cun</string>
+    <string name="open_links_default_browser">Browser normal</string>
+    <string name="open_links_custom_tabs">Custom Tabs</string>
+    <string name="error_open_link">Betg reussì da avrir la colliaziun</string>
 </resources>

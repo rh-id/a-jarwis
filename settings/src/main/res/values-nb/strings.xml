@@ -17,6 +17,7 @@
     <string name="donation_pitch">Støtt utvikleren med en kopp kaffe</string>
     <string name="donation_other_apps">Andre apper fra utvikleren: %s</string>
     <string name="donation_thank_you">Takk for støtten</string>
+    <string name="donation_opencode_gift_pitch">Gi et OpenCode Go-abonnement til rh-apps@proton.me — det vil bli brukt til åpen kildekode-utvikling av denne og andre apper</string>
     <string name="title_no_record">Ingen oppføring</string>
     <string name="storage_title">Lagring</string>
     <string name="storage_total_downloaded">Totalt nedlastet: %1$s</string>
@@ -41,4 +42,8 @@
     <string name="msg_storage_download_failed">Kunne ikke laste ned modellen</string>
     <string name="storage_download_progress">Laster ned… %1$d%%</string>
     <string name="settings_storage_download_unmetered_only">Last ned modeller kun via Wi-Fi</string>
+    <string name="menu_open_links_in">Åpne lenker med</string>
+    <string name="open_links_default_browser">Standardnettleser</string>
+    <string name="open_links_custom_tabs">Custom Tabs</string>
+    <string name="error_open_link">Klarte ikke å åpne lenke</string>
 </resources>

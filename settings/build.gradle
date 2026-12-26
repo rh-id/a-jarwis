@@ -31,4 +31,5 @@ dependencies {
 
     implementation project(":base")
     implementation project(":ml-engine")
+    implementation libs.androidx.browser
 }

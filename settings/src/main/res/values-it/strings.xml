@@ -17,6 +17,7 @@
     <string name="donation_pitch">Supporta lo sviluppatore, offri una tazza di caffè</string>
     <string name="donation_other_apps">Altre app dello sviluppatore: %s</string>
     <string name="donation_thank_you">Grazie per il tuo supporto</string>
+    <string name="donation_opencode_gift_pitch">Regala un abbonamento OpenCode Go a rh-apps@proton.me — sarà usato per lo sviluppo open source di questa e di altre app</string>
     <string name="title_no_record">Nessun record</string>
     <string name="storage_title">Archiviazione</string>
     <string name="storage_total_downloaded">Totale scaricato: %1$s</string>
@@ -41,4 +42,8 @@
     <string name="msg_storage_download_failed">Scaricamento del modello non riuscito</string>
     <string name="storage_download_progress">Download in corso… %1$d%%</string>
     <string name="settings_storage_download_unmetered_only">Scarica i modelli solo via Wi-Fi</string>
+    <string name="menu_open_links_in">Apri i link con</string>
+    <string name="open_links_default_browser">Browser predefinito</string>
+    <string name="open_links_custom_tabs">Custom Tabs</string>
+    <string name="error_open_link">Apertura del link non riuscita</string>
 </resources>

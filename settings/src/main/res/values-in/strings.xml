@@ -17,6 +17,7 @@
     <string name="donation_pitch">Dukung pengembang, traktir secangkir kopi</string>
     <string name="donation_other_apps">Aplikasi lain dari pengembang: %s</string>
     <string name="donation_thank_you">Terima kasih atas dukungan Anda</string>
+    <string name="donation_opencode_gift_pitch">Berikan langganan OpenCode Go ke rh-apps@proton.me — akan digunakan untuk pengembangan open source aplikasi ini dan aplikasi lainnya</string>
     <string name="title_no_record">Tidak Ada Catatan</string>
     <string name="storage_title">Penyimpanan</string>
     <string name="storage_total_downloaded">Total diunduh: %1$s</string>
@@ -41,4 +42,8 @@
     <string name="msg_storage_download_failed">Gagal mengunduh model</string>
     <string name="storage_download_progress">Mengunduh… %1$d%%</string>
     <string name="settings_storage_download_unmetered_only">Unduh model hanya melalui Wi-Fi</string>
+    <string name="menu_open_links_in">Buka link dengan</string>
+    <string name="open_links_default_browser">Browser bawaan</string>
+    <string name="open_links_custom_tabs">Custom Tabs</string>
+    <string name="error_open_link">Gagal membuka link</string>
 </resources>
