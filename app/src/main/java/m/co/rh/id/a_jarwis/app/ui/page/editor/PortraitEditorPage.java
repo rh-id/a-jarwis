@@ -83,7 +83,8 @@ import m.co.rh.id.aprovider.Provider;
  * blurring the background (JPEG result) and removing the background (a
  * transparent PNG result, or an opaque background from the replace picker —
  * solid colour, gradient, custom photo, optional subject shadow — exported
- * as JPEG, issue #36) with a blur strength slider for the blur mode.
+ * as JPEG, issue #36) with a blur strength slider and a censor style toggle
+ * (blur/solid/pixelate, issue #23) for the blur mode.
  * The preview composites run at a downscaled preview resolution, the save/share
  * re-segments at the full resolution before writing the result.
  */
@@ -171,6 +172,13 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
          */
         private int mStrength;
         /**
+         * Censor style of the blur mode (BlurConfig STYLE_ constants, issue
+         * #23), only used by the blur mode. A legacy snapshot without the
+         * field deserializes as 0 which is deliberately STYLE_BLUR, an
+         * unknown value falls back to blur through {@link #getImageStyle}
+         */
+        private int mStyle;
+        /**
          * The background replace spec of the remove mode (issue #36), null
          * on a legacy snapshot (restored as the transparent TYPE_NONE
          * default through {@link #getBackgroundSpec})
@@ -224,6 +232,14 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
             mStrength = strength;
         }
 
+        private int getStyle() {
+            return mStyle;
+        }
+
+        private void setStyle(int style) {
+            mStyle = style;
+        }
+
         private BackgroundSpec getBackgroundSpec() {
             return mBackgroundSpec;
         }
@@ -273,6 +289,7 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         private final int mImageIndex;
         private final int mMode;
         private final int mStrength;
+        private final int mStyle;
         private final BackgroundSpec mBackgroundSpec;
         private final boolean mIdPhotoEnabled;
         /**
@@ -289,12 +306,13 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
          */
         private Bitmap mBasePreview;
 
-        private ResultCache(int imageIndex, int mode, int strength,
+        private ResultCache(int imageIndex, int mode, int strength, int style,
                             BackgroundSpec backgroundSpec, boolean idPhotoEnabled,
                             float[] cropRect, Bitmap result) {
             mImageIndex = imageIndex;
             mMode = mode;
             mStrength = strength;
+            mStyle = style;
             mBackgroundSpec = backgroundSpec;
             mIdPhotoEnabled = idPhotoEnabled;
             mCropRect = cropRect;
@@ -372,6 +390,16 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
     private transient AppCompatImageButton mButtonPrevImage;
     private transient AppCompatImageButton mButtonNextImage;
     private transient MaterialButtonToggleGroup mTogglePortraitMode;
+    /**
+     * The censor style toggle of the blur mode (issue #23), visible only
+     * while the blur mode is active
+     */
+    private transient MaterialButtonToggleGroup mToggleCensorStyle;
+    /**
+     * The censor style row container, hidden together with the strength
+     * slider while the remove mode is active
+     */
+    private transient View mContainerCensorStyle;
     private transient Slider mSliderBlurStrength;
     /**
      * The background picker include's root (issue #36), its visibility
@@ -566,6 +594,21 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
                 changeMode(MODE_REMOVE_BACKGROUND);
             }
         });
+        mToggleCensorStyle = rootView.findViewById(R.id.toggle_censor_style);
+        mContainerCensorStyle = rootView.findViewById(R.id.container_censor_style);
+        mToggleCensorStyle.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
+            if (!isChecked) {
+                // only the newly checked button selects the style
+                return;
+            }
+            if (checkedId == R.id.button_style_solid) {
+                changeBlurStyle(BlurConfig.STYLE_SOLID);
+            } else if (checkedId == R.id.button_style_pixelate) {
+                changeBlurStyle(BlurConfig.STYLE_PIXELATE);
+            } else if (checkedId == R.id.button_style_blur) {
+                changeBlurStyle(BlurConfig.STYLE_BLUR);
+            }
+        });
         setupBackgroundPicker(rootView);
         setupIdPhotoPicker(rootView);
         mSliderBlurStrength = rootView.findViewById(R.id.slider_blur_strength);
@@ -721,6 +764,8 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         mButtonPrevImage = null;
         mButtonNextImage = null;
         mTogglePortraitMode = null;
+        mToggleCensorStyle = null;
+        mContainerCensorStyle = null;
         mSliderBlurStrength = null;
         mContainerBackgroundPicker = null;
         mToggleBackground = null;
@@ -868,9 +913,11 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         int index = editorState.mCurrentIndex;
         int mode = getImageMode(editorState, index);
         int strength = getImageStrength(editorState, index);
+        int style = getImageStyle(editorState, index);
         ResultCache resultCache = mResultCache;
         if (resultCache != null && resultCache.mImageIndex == index
                 && resultCache.mMode == mode && resultCache.mStrength == strength
+                && resultCache.mStyle == style
                 && resultCache.mBackgroundSpec.equals(
                 getBackgroundSpec(editorState, index))
                 && resultCache.mIdPhotoEnabled == isIdPhotoEnabled(editorState, index)
@@ -883,7 +930,7 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         if (editorState.mImageEditStates.get(index).getHasPerson() != null) {
             // segmented already (a switch back or a snapshot restore), the
             // mask is either cached or the image was marked without a person
-            prepareResult(editorState, index, mode, strength);
+            prepareResult(editorState, index, mode, strength, style);
         } else {
             // only reachable when the createView segmentation completed without
             // covering this image, retry the segmentation then
@@ -1004,11 +1051,12 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
      * re-decodes the preview and re-composites (the mask stays cached), the
      * inference is not re-run
      */
-    private void prepareResult(EditorState editorState, int index, int mode, int strength) {
+    private void prepareResult(EditorState editorState, int index, int mode,
+                               int strength, int style) {
         Activity activity = mNavigator.getActivity();
         mProgressDialog.show(false, 0, activity.getString(R.string.loading_image));
         mRxDisposer.add("prepareResult", Single.fromCallable(() ->
-                        buildResult(editorState, index, mode, strength))
+                        buildResult(editorState, index, mode, strength, style))
                 .subscribeOn(Schedulers.from(mExecutorService))
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe((resultCache, throwable) -> {
@@ -1021,6 +1069,7 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
                     if (resultCache.mImageIndex != currentState.mCurrentIndex
                             || resultCache.mMode != getImageMode(currentState, resultCache.mImageIndex)
                             || resultCache.mStrength != getImageStrength(currentState, resultCache.mImageIndex)
+                            || resultCache.mStyle != getImageStyle(currentState, resultCache.mImageIndex)
                             || !resultCache.mBackgroundSpec.equals(
                             getBackgroundSpec(currentState, resultCache.mImageIndex))
                             || resultCache.mIdPhotoEnabled != isIdPhotoEnabled(
@@ -1059,7 +1108,8 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
      * base layer when one is set (issue #36), a photo decode failure
      * propagates to the prepareResult error consumer.
      */
-    private ResultCache buildResult(EditorState editorState, int index, int mode, int strength)
+    private ResultCache buildResult(EditorState editorState, int index, int mode,
+                                    int strength, int style)
             throws IOException {
         Uri uri = Uri.parse(editorState.mUris.get(index));
         Bitmap preview = mImageHelper.decodeDownscaledBitmap(uri, PREVIEW_MAX_DIM);
@@ -1092,7 +1142,7 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
                             backgroundSpec);
                 } else {
                     result = mPersonSegEngine.blurBackground(preview, mask,
-                            new BlurConfig(BlurConfig.SHAPE_ELLIPSE, strength),
+                            new BlurConfig(BlurConfig.SHAPE_ELLIPSE, strength, style),
                             previewScale);
                 }
                 // the un-composited preview is kept as the hold-to-compare
@@ -1102,7 +1152,7 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
                 basePreview = preview;
                 preview = null;
             }
-            ResultCache resultCache = new ResultCache(index, mode, strength,
+            ResultCache resultCache = new ResultCache(index, mode, strength, style,
                     getBackgroundSpec(editorState, index),
                     isIdPhotoEnabled(editorState, index),
                     getCropRect(editorState, index), result);
@@ -1224,6 +1274,20 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
             strength = BlurConfig.STRENGTH_DEFAULT;
         }
         return strength;
+    }
+
+    /**
+     * @return the censor style of the image at the given index, an unknown
+     * style (snapshot persisted by the previous build) falls back to the
+     * blur style
+     */
+    private int getImageStyle(EditorState editorState, int index) {
+        int style = editorState.mImageEditStates.get(index).getStyle();
+        if (style != BlurConfig.STYLE_BLUR && style != BlurConfig.STYLE_SOLID
+                && style != BlurConfig.STYLE_PIXELATE) {
+            style = BlurConfig.STYLE_BLUR;
+        }
+        return style;
     }
 
     /**
@@ -1378,18 +1442,41 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
     }
 
     /**
+     * Apply the given censor style to the currently displayed image so the
+     * result cache becomes stale and the preview rebuild triggers through the
+     * editor state emission
+     */
+    private void changeBlurStyle(int style) {
+        if (mProgressDialog.isWorking() || mIsUpdatingModeControls) {
+            return;
+        }
+        EditorState editorState = mEditorState.getValue();
+        if (editorState == null) {
+            return;
+        }
+        int index = editorState.mCurrentIndex;
+        if (getImageStyle(editorState, index) == style) {
+            return;
+        }
+        editorState.mImageEditStates.get(index).setStyle(style);
+        editorState.mHasUnsavedChanges = true;
+        mEditorState.onNext(editorState);
+    }
+
+    /**
      * Reflect the mode of the currently displayed image in the mode
      * controls (the background picker include follows the remove mode and
      * its chips re-reflect the current image's spec), the programmatic
      * updates must not feed back into the change handlers
      */
     private void updateModeControls(EditorState editorState) {
-        if (mTogglePortraitMode == null || mSliderBlurStrength == null
-                || editorState == null) {
+        if (mTogglePortraitMode == null || mToggleCensorStyle == null
+                || mSliderBlurStrength == null || editorState == null) {
             return;
         }
         int mode = getImageMode(editorState, editorState.mCurrentIndex);
         int strength = getImageStrength(editorState, editorState.mCurrentIndex);
+        int style = getImageStyle(editorState, editorState.mCurrentIndex);
         mIsUpdatingModeControls = true;
         try {
             if (mode == MODE_REMOVE_BACKGROUND) {
@@ -1401,6 +1488,17 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
             mSliderBlurStrength.setVisibility(mode == MODE_BLUR_BACKGROUND
                     ? View.VISIBLE : View.GONE);
             mSliderBlurStrength.setValue(strength);
+            // the censor style row follows the blur mode the same way
+            mContainerCensorStyle.setVisibility(mode == MODE_BLUR_BACKGROUND
+                    ? View.VISIBLE : View.GONE);
+            if (style == BlurConfig.STYLE_SOLID) {
+                mToggleCensorStyle.check(R.id.button_style_solid);
+            } else if (style == BlurConfig.STYLE_PIXELATE) {
+                mToggleCensorStyle.check(R.id.button_style_pixelate);
+            } else {
+                // unknown/legacy style falls back to blur
+                mToggleCensorStyle.check(R.id.button_style_blur);
+            }
             // the background picker (issue #36) only makes sense in the
             // remove mode, and its chips reflect the CURRENT image's spec
             // on every image switch
@@ -2831,7 +2929,8 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
                     } else {
                         resultBitmap = mPersonSegEngine.blurBackground(fullBitmap,
                                 mask, new BlurConfig(BlurConfig.SHAPE_ELLIPSE,
-                                        getImageStrength(editorState, index)), 1f);
+                                        getImageStrength(editorState, index),
+                                        getImageStyle(editorState, index)), 1f);
                     }
                 } finally {
                     mask.release();
@@ -3024,7 +3123,8 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
                             } else {
                                 resultBitmap = mPersonSegEngine.blurBackground(fullBitmap,
                                         mask, new BlurConfig(BlurConfig.SHAPE_ELLIPSE,
-                                                getImageStrength(editorState, index)), 1f);
+                                                getImageStrength(editorState, index),
+                                                getImageStyle(editorState, index)), 1f);
                             }
                             bitmapToShare = resultBitmap;
                         }

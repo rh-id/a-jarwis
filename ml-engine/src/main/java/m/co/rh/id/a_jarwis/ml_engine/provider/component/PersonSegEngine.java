@@ -3,6 +3,7 @@ package m.co.rh.id.a_jarwis.ml_engine.provider.component;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
@@ -199,22 +200,24 @@ public class PersonSegEngine implements ProviderDisposable {
     }
 
     /**
-     * Process the bitmap by compositing a Gaussian blur everywhere except the
-     * person region, the person stays sharp above the blurred background.
+     * Process the bitmap by compositing the configured censor style (Gaussian
+     * blur, opaque black solid or pixelate) everywhere except the person
+     * region, the person stays sharp above the censored background.
      * The blur kernel is first computed from the bitmap min dimension at full
      * resolution (see FaceEngine#computeFullKernelSize sharing the face blur
-     * look per strength), then scaled down by the given scale factor, so a
-     * preview render visually matches the saved full resolution result.
+     * look per strength) and then scaled down by the given scale factor, the
+     * pixelate mosaic reuses the full-resolution grid, so a preview render
+     * visually matches the saved full resolution result.
      *
      * @param originalBitmap bitmap to be processed, never recycled by this method
      * @param mask           person mask created by computeMask or getMask
      *                       of the same bitmap, must match the bitmap dimensions,
      *                       this method does not release the mask
-     * @param config         blur strength configuration, null falls back to the
-     *                       default configuration
+     * @param config         censor strength and style configuration, null falls
+     *                       back to the default configuration
      * @param scale          preview to full resolution scale factor,
      *                       1.0 means the bitmap is full resolution
-     * @return a copy of the originalBitmap with the background blurred opaque
+     * @return a copy of the originalBitmap with the background censored opaque
      * (ARGB_8888) for a JPEG export
      */
     public Bitmap blurBackground(Bitmap originalBitmap, PersonSegMask mask,
@@ -321,17 +324,57 @@ public class PersonSegEngine implements ProviderDisposable {
     }
 
     /**
-     * Gaussian blur of the whole bitmap, used as the base layer beneath the
-     * sharp person. The kernel mirrors FaceEngine#blurFaceCrop: computed from
-     * the full resolution min dimension per blur strength, then scaled down to
-     * this bitmap resolution and forced to a positive odd value.
+     * Censored background base layer beneath the sharp person, following the
+     * config's censor style: the Gaussian blur of the whole bitmap (the
+     * kernel mirrors FaceEngine#blurFaceCrop: computed from the full
+     * resolution min dimension per blur strength, then scaled down to this
+     * bitmap resolution and forced to a positive odd value), the pixelate
+     * mosaic (reuses the full-resolution grid: the cell counts are the exact
+     * ones the full resolution path derives from the bitmap dimensions, so
+     * the preview block boundaries land at the same relative positions as
+     * the saved result) or the opaque black solid overlay (no OpenCV Mat
+     * involved).
      */
     private Bitmap createBlurredBitmap(Bitmap originalBitmap,
                                        BlurConfig config, float scale) {
         BlurConfig blurConfig = config == null ? new BlurConfig() : config;
         if (scale <= 0f) {
-            // a failed dimension decode falls back to a full resolution blur
+            // a failed dimension decode falls back to a full resolution censor
             scale = 1f;
+        }
+        int style = blurConfig.getStyle();
+        if (style == BlurConfig.STYLE_SOLID) {
+            return createSolidBitmap(originalBitmap.getWidth(),
+                    originalBitmap.getHeight());
+        }
+        if (style == BlurConfig.STYLE_PIXELATE) {
+            int fullWidth = Math.round(originalBitmap.getWidth() / scale);
+            int fullHeight = Math.round(originalBitmap.getHeight() / scale);
+            int fullBlockSize = CensorEffects.pixelateBlockSize(
+                    Math.min(fullWidth, fullHeight), blurConfig.getStrength());
+            int cellsX = Math.max(1, fullWidth / fullBlockSize);
+            int cellsY = Math.max(1, fullHeight / fullBlockSize);
+            Mat pixelated = new Mat();
+            Utils.bitmapToMat(originalBitmap, pixelated);
+            try {
+                Mat mosaic = new Mat();
+                try {
+                    Imgproc.resize(pixelated, mosaic,
+                            new Size(cellsX, cellsY), 0, 0, Imgproc.INTER_AREA);
+                    Imgproc.resize(mosaic, pixelated,
+                            new Size(originalBitmap.getWidth(),
+                                    originalBitmap.getHeight()),
+                            0, 0, Imgproc.INTER_NEAREST);
+                } finally {
+                    mosaic.release();
+                }
+                Bitmap result = Bitmap.createBitmap(originalBitmap.getWidth(),
+                        originalBitmap.getHeight(), Bitmap.Config.ARGB_8888);
+                Utils.matToBitmap(pixelated, result);
+                return result;
+            } finally {
+                pixelated.release();
+            }
         }
         int minDim = Math.min(originalBitmap.getWidth(), originalBitmap.getHeight());
         // the preview min dimension back-scaled to the full resolution min dimension
@@ -359,6 +402,16 @@ public class PersonSegEngine implements ProviderDisposable {
         } finally {
             blurred.release();
         }
+    }
+
+    /**
+     * An opaque black ARGB_8888 bitmap of the given size, the solid censor
+     * style background layer
+     */
+    private static Bitmap createSolidBitmap(int width, int height) {
+        Bitmap solid = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+        new Canvas(solid).drawColor(Color.BLACK);
+        return solid;
     }
 
     /**

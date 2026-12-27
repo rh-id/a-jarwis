@@ -33,8 +33,9 @@ import m.co.rh.id.aprovider.ProviderValue;
 
 /**
  * Face engine of the module: detects faces in a bitmap, compares two faces
- * for identity and composites a Gaussian blur over the detected or selected
- * face regions.
+ * for identity and composites the configured censor style (Gaussian blur,
+ * opaque black solid or pixelate) over the detected or selected face
+ * regions.
  * <p>
  * All face operations are synchronized on the engine monitor: the face
  * models will become shared cached instances (follow-up commit), and every
@@ -261,7 +262,8 @@ public class FaceEngine {
      * Process bitmap using face detection engine, blur and process the bitmap.
      * Retained intentionally for future reference-image-based flows
      * (blur all detected faces except/similar to the given face crops),
-     * currently unused by the app.
+     * currently unused by the app. Deliberately blur-only: the censor style
+     * of {@link BlurConfig} is only honoured by the editor paths below.
      *
      * @return blurred image or null if face is not detected
      */
@@ -336,14 +338,17 @@ public class FaceEngine {
     }
 
     /**
-     * Process the bitmap by compositing a Gaussian blur only at the given rects.
-     * Used by the face editor to blur only the faces selected by the user.
+     * Process the bitmap by compositing the configured censor style (Gaussian
+     * blur, opaque black solid or pixelate, see {@link BlurConfig} style
+     * constants) only at the given rects.
+     * Used by the face/QR editors to censor only the faces/codes selected by
+     * the user.
      *
      * @param originalBitmap bitmap to be processed
-     * @param rectsToBlur    rects (in originalBitmap coordinate) to be blurred
-     * @param config         blur shape and strength configuration,
+     * @param rectsToBlur    rects (in originalBitmap coordinate) to be censored
+     * @param config         censor shape, strength and style configuration,
      *                       null falls back to the default configuration
-     * @return a copy of the originalBitmap with the blur composited at the given rects,
+     * @return a copy of the originalBitmap with the censor effect composited at the given rects,
      * or a copy of the originalBitmap when the given rects is null or empty
      */
     public synchronized Bitmap blurFacesAt(Bitmap originalBitmap, List<Rect> rectsToBlur, BlurConfig config) {
@@ -355,26 +360,15 @@ public class FaceEngine {
         if (rectsToBlur != null && !rectsToBlur.isEmpty()) {
             for (Rect faceLocRect : rectsToBlur) {
                 Bitmap faceCrop = cropBitmap(originalBitmap, faceLocRect);
-                Bitmap blurredFace = null;
-                Mat faceCropRaw = new Mat();
+                Bitmap effectFace = null;
                 try {
-                    // the crop dimension is the face dimension at full resolution
-                    int kernelSize = computeFullKernelSize(
-                            Math.min(faceCrop.getWidth(), faceCrop.getHeight()),
-                            blurConfig.getStrength());
-                    Utils.bitmapToMat(faceCrop, faceCropRaw);
-                    Imgproc.GaussianBlur(faceCropRaw, faceCropRaw,
-                            new Size(kernelSize, kernelSize), kernelSize * BLUR_SIGMA_SCALE);
-                    blurredFace = Bitmap.createBitmap(faceCropRaw.cols(), faceCropRaw.rows(), Bitmap.Config.ARGB_8888);
-                    Utils.matToBitmap(faceCropRaw, blurredFace);
-                    applyShapeMask(blurredFace, blurConfig.getShape());
-                    canvas.drawBitmap(blurredFace, null, faceLocRect, null);
+                    effectFace = createCensoredCrop(faceCrop, blurConfig, 1f);
+                    canvas.drawBitmap(effectFace, null, faceLocRect, null);
                 } finally {
                     faceCrop.recycle();
-                    if (blurredFace != null) {
-                        blurredFace.recycle();
+                    if (effectFace != null) {
+                        effectFace.recycle();
                     }
-                    faceCropRaw.release();
                 }
             }
         }
@@ -382,19 +376,23 @@ public class FaceEngine {
     }
 
     /**
-     * Blur the given face crop using a Gaussian kernel scaled by the given scale factor.
-     * Used by the face editor to pre-blur a face crop of a downscaled preview bitmap,
-     * so the preview visually matches the saved full resolution result. The full
-     * resolution kernel is first computed from the face size (see computeFullKernelSize)
-     * then scaled down by the given scale factor, and the crop is masked with the
-     * configured feathered shape which is drawn relative to the crop size.
+     * Censor the given face crop with the configured style, using a kernel /
+     * mosaic grid scaled by the given scale factor.
+     * Used by the face/QR editors to pre-censor a face crop of a downscaled
+     * preview bitmap, so the preview visually matches the saved full
+     * resolution result. The blur kernel is back-scaled from the full
+     * resolution face size, the pixelate mosaic reuses the full-resolution
+     * grid (identical cell counts) so preview and full-resolution block
+     * boundaries land at the same relative positions, and the crop is masked
+     * with the configured feathered shape which is drawn relative to the
+     * crop size.
      *
-     * @param faceCrop face crop to be blurred
+     * @param faceCrop face crop to be censored
      * @param scale    preview to full resolution scale factor,
      *                 1.0 means the crop is a full resolution crop
-     * @param config   blur shape and strength configuration,
+     * @param config   censor shape, strength and style configuration,
      *                 null falls back to the default configuration
-     * @return the blurred face crop
+     * @return the censored face crop
      */
     public synchronized Bitmap blurFaceCrop(Bitmap faceCrop, float scale, BlurConfig config) {
         BlurConfig blurConfig = config == null ? new BlurConfig() : config;
@@ -402,12 +400,85 @@ public class FaceEngine {
             // a failed dimension decode falls back to a full resolution crop
             scale = 1f;
         }
+        return createCensoredCrop(faceCrop, blurConfig, scale);
+    }
+
+    /**
+     * Produce the censored crop bitmap for the given config's style:
+     * the Gaussian blur, the pixelate mosaic or the opaque black solid
+     * overlay (no OpenCV Mat involved), each masked with the configured
+     * feathered shape. The blur kernel is derived from the crop min
+     * dimension back-scaled by the given preview scale, the pixelate mosaic
+     * derives its CELL COUNTS from the crop dimensions back-scaled to the
+     * full resolution (the exact integer divisions the full resolution path
+     * performs), so the preview grid matches the saved full resolution grid
+     * by construction instead of drifting through the old compound
+     * round(fullBlock * scale) rounding.
+     *
+     * @param faceCrop face crop to be censored, never recycled by this method
+     * @param config   censor shape, strength and style configuration
+     * @param scale    preview to full resolution scale factor, 1.0 means the
+     *                 crop is a full resolution crop
+     * @return the censored crop, owned by the caller
+     */
+    private static Bitmap createCensoredCrop(Bitmap faceCrop, BlurConfig config, float scale) {
+        int style = config.getStyle();
         int cropMinDim = Math.min(faceCrop.getWidth(), faceCrop.getHeight());
-        // the preview crop dimension back-scaled to the full resolution face dimension
+        if (style == BlurConfig.STYLE_SOLID) {
+            Bitmap solidFace = createSolidBitmap(faceCrop.getWidth(), faceCrop.getHeight());
+            applyShapeMask(solidFace, config.getShape());
+            return solidFace;
+        }
+        Mat faceCropRaw = new Mat();
+        try {
+            Utils.bitmapToMat(faceCrop, faceCropRaw);
+            if (style == BlurConfig.STYLE_PIXELATE) {
+                // the mosaic reuses the full-resolution grid: the cell counts
+                // are the exact ones the full resolution path derives from the
+                // face dimensions, so the preview block boundaries land at the
+                // same relative positions as the saved result (a back-scaled
+                // block size would round twice and drift the preview grid by
+                // up to a full block width)
+                int fullWidth = Math.round(faceCrop.getWidth() / scale);
+                int fullHeight = Math.round(faceCrop.getHeight() / scale);
+                int fullBlockSize = CensorEffects.pixelateBlockSize(
+                        Math.min(fullWidth, fullHeight), config.getStrength());
+                int cellsX = Math.max(1, fullWidth / fullBlockSize);
+                int cellsY = Math.max(1, fullHeight / fullBlockSize);
+                Mat mosaic = new Mat();
+                try {
+                    Imgproc.resize(faceCropRaw, mosaic,
+                            new Size(cellsX, cellsY), 0, 0, Imgproc.INTER_AREA);
+                    Imgproc.resize(mosaic, faceCropRaw,
+                            new Size(faceCrop.getWidth(), faceCrop.getHeight()),
+                            0, 0, Imgproc.INTER_NEAREST);
+                } finally {
+                    mosaic.release();
+                }
+            } else {
+                int kernelSize = blurKernelSize(cropMinDim, scale, config.getStrength());
+                Imgproc.GaussianBlur(faceCropRaw, faceCropRaw,
+                        new Size(kernelSize, kernelSize), kernelSize * BLUR_SIGMA_SCALE);
+            }
+            Bitmap effectFace = Bitmap.createBitmap(faceCropRaw.cols(), faceCropRaw.rows(), Bitmap.Config.ARGB_8888);
+            Utils.matToBitmap(faceCropRaw, effectFace);
+            applyShapeMask(effectFace, config.getShape());
+            return effectFace;
+        } finally {
+            faceCropRaw.release();
+        }
+    }
+
+    /**
+     * Gaussian blur kernel size of a crop of the given min dimension: the
+     * crop dimension is back-scaled to the full resolution face dimension
+     * (see computeFullKernelSize), the full resolution kernel is scaled down
+     * to the crop resolution and kept odd (OpenCV requires a positive odd
+     * kernel size)
+     */
+    private static int blurKernelSize(int cropMinDim, float scale, int strength) {
         int fullFaceMinDim = Math.round(cropMinDim / scale);
-        int fullKernelSize = computeFullKernelSize(fullFaceMinDim, blurConfig.getStrength());
-        // scale the full resolution kernel down to the preview resolution,
-        // keep the kernel odd (OpenCV requires a positive odd kernel size)
+        int fullKernelSize = computeFullKernelSize(fullFaceMinDim, strength);
         int kernelSize = Math.round(fullKernelSize * scale);
         if (kernelSize < BLUR_KERNEL_SIZE_MIN) {
             kernelSize = BLUR_KERNEL_SIZE_MIN;
@@ -415,18 +486,17 @@ public class FaceEngine {
         if (kernelSize % 2 == 0) {
             kernelSize++;
         }
-        Mat faceCropRaw = new Mat();
-        try {
-            Utils.bitmapToMat(faceCrop, faceCropRaw);
-            Imgproc.GaussianBlur(faceCropRaw, faceCropRaw, new Size(kernelSize, kernelSize),
-                    kernelSize * BLUR_SIGMA_SCALE);
-            Bitmap blurredFace = Bitmap.createBitmap(faceCropRaw.cols(), faceCropRaw.rows(), Bitmap.Config.ARGB_8888);
-            Utils.matToBitmap(faceCropRaw, blurredFace);
-            applyShapeMask(blurredFace, blurConfig.getShape());
-            return blurredFace;
-        } finally {
-            faceCropRaw.release();
-        }
+        return kernelSize;
+    }
+
+    /**
+     * An opaque black ARGB_8888 bitmap of the given size, the solid censor
+     * style overlay
+     */
+    private static Bitmap createSolidBitmap(int width, int height) {
+        Bitmap solid = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+        new Canvas(solid).drawColor(Color.BLACK);
+        return solid;
     }
 
     /**

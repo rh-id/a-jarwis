@@ -47,8 +47,7 @@ public class CensorConfig implements Serializable {
     private int mStrength;
 
     public CensorConfig() {
-        mStyle = STYLE_SOLID;
-        mStrength = STRENGTH_DEFAULT;
+        this(STYLE_SOLID, STRENGTH_DEFAULT);
     }
 
     public CensorConfig(int style, int strength) {
@@ -61,8 +60,7 @@ public class CensorConfig implements Serializable {
      * Copy constructor, each state holder must own its own config instance
      */
     public CensorConfig(CensorConfig other) {
-        mStyle = other.mStyle;
-        mStrength = other.mStrength;
+        this(other.mStyle, other.mStrength);
     }
 
     public int getStyle() {

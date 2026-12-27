@@ -159,9 +159,11 @@ public class MagicEraserEngine {
      * blocks must clearly exceed the text x-height / QR module size of the
      * censored region so the mosaic destroys content, not just softens it
      * (the instrumented oracle test reads a censored QR code with ZXing to
-     * pin this).
+     * pin this). The single source of truth of the scale: the shared
+     * {@link CensorEffects#pixelateBlockSize} of the detector-based censor
+     * engines derives its block size from this constant too.
      */
-    private static final float CENSOR_PIXELATE_BLOCK_SCALE = 0.04f;
+    static final float CENSOR_PIXELATE_BLOCK_SCALE = 0.04f;
     /**
      * Gaussian kernel size of the blur censor effect relative to the capped
      * intermediate min dimension per strength step (see {@link CensorConfig}
@@ -1082,19 +1084,7 @@ public class MagicEraserEngine {
                     int block = censorPixelateBlockSize(
                             Math.min(cappedWidth, cappedHeight),
                             censorConfig.getStrength());
-                    int mosaicWidth = Math.max(1, cappedWidth / block);
-                    int mosaicHeight = Math.max(1, cappedHeight / block);
-                    Mat mosaic = new Mat();
-                    try {
-                        Imgproc.resize(capped, mosaic,
-                                new Size(mosaicWidth, mosaicHeight),
-                                0, 0, Imgproc.INTER_AREA);
-                        Imgproc.resize(mosaic, capped,
-                                new Size(cappedWidth, cappedHeight),
-                                0, 0, Imgproc.INTER_NEAREST);
-                    } finally {
-                        mosaic.release();
-                    }
+                    CensorEffects.mosaic(capped, block);
                 } else {
                     // blur: Gaussian on the capped plane, the kernel scales
                     // with the capped min dimension (not the target size,
@@ -1164,12 +1154,13 @@ public class MagicEraserEngine {
      * Pixelate block size for a capped plane of the given min dimension at
      * the given strength: {@link #CENSOR_PIXELATE_BLOCK_SCALE} of the min
      * dimension per strength step, clamped to at least 2 px so even the
-     * smallest strength produces a visible (subtle) mosaic.
+     * smallest strength produces a visible (subtle) mosaic. Delegates to the
+     * shared {@link CensorEffects#pixelateBlockSize} so the strength means
+     * the same mosaic everywhere.
      */
     private static int censorPixelateBlockSize(int cappedMinDimension,
                                                int strength) {
-        return Math.max(2, Math.round(
-                cappedMinDimension * CENSOR_PIXELATE_BLOCK_SCALE * strength));
+        return CensorEffects.pixelateBlockSize(cappedMinDimension, strength);
     }
 
     /**

@@ -263,6 +263,7 @@ public class QRCensorEditorPage extends StatefulView<Activity> implements Requir
     private transient AppCompatImageButton mButtonPrevImage;
     private transient AppCompatImageButton mButtonNextImage;
     private transient MaterialButtonToggleGroup mToggleBlurShape;
+    private transient MaterialButtonToggleGroup mToggleCensorStyle;
     private transient Slider mSliderBlurStrength;
     private transient AppCompatTextView mTextNoQr;
     private transient AlertDialog mProgressDialog;
@@ -360,6 +361,20 @@ public class QRCensorEditorPage extends StatefulView<Activity> implements Requir
                 changeBlurShape(BlurConfig.SHAPE_ELLIPSE);
             } else if (checkedId == R.id.button_shape_square) {
                 changeBlurShape(BlurConfig.SHAPE_SQUARE);
+            }
+        });
+        mToggleCensorStyle = rootView.findViewById(R.id.toggle_censor_style);
+        mToggleCensorStyle.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
+            if (!isChecked) {
+                // only the newly checked button selects the style
+                return;
+            }
+            if (checkedId == R.id.button_style_solid) {
+                changeBlurStyle(BlurConfig.STYLE_SOLID);
+            } else if (checkedId == R.id.button_style_pixelate) {
+                changeBlurStyle(BlurConfig.STYLE_PIXELATE);
+            } else if (checkedId == R.id.button_style_blur) {
+                changeBlurStyle(BlurConfig.STYLE_BLUR);
             }
         });
         mSliderBlurStrength = rootView.findViewById(R.id.slider_blur_strength);
@@ -493,6 +508,7 @@ public class QRCensorEditorPage extends StatefulView<Activity> implements Requir
         mButtonPrevImage = null;
         mButtonNextImage = null;
         mToggleBlurShape = null;
+        mToggleCensorStyle = null;
         mSliderBlurStrength = null;
         mTextNoQr = null;
         if (mSvProvider != null) {
@@ -1153,6 +1169,31 @@ public class QRCensorEditorPage extends StatefulView<Activity> implements Requir
     }
 
     /**
+     * Apply the given censor style (blur/solid/pixelate) to the blur config of
+     * the currently displayed image, the config is replaced by a new value
+     * object (never mutated in place, the old one is still referenced by the
+     * preview cache) so the cache becomes stale and the preview rebuild
+     * triggers through the editor state emission
+     */
+    private void changeBlurStyle(int style) {
+        if (isWorking() || mIsUpdatingBlurConfigControls) {
+            return;
+        }
+        EditorState editorState = mEditorState.getValue();
+        if (editorState == null) {
+            return;
+        }
+        BlurConfig currentConfig = getBlurConfig(editorState, editorState.mCurrentIndex);
+        if (currentConfig.getStyle() == style) {
+            return;
+        }
+        BlurConfig newConfig = new BlurConfig(currentConfig);
+        newConfig.setStyle(style);
+        editorState.mImageEditStates.get(editorState.mCurrentIndex).setBlurConfig(newConfig);
+        applyBlurConfigChange(editorState, newConfig);
+    }
+
+    /**
      * Apply the given strength to the blur config of the currently displayed image,
      * the config is replaced by a new value object (never mutated in place, the
      * old one is still referenced by the preview cache) so the cache becomes
@@ -1193,7 +1234,8 @@ public class QRCensorEditorPage extends StatefulView<Activity> implements Requir
      * the programmatic updates must not feed back into the change handlers
      */
     private void updateBlurConfigControls(EditorState editorState) {
-        if (mToggleBlurShape == null || mSliderBlurStrength == null) {
+        if (mToggleBlurShape == null || mToggleCensorStyle == null
+                || mSliderBlurStrength == null) {
             return;
         }
         BlurConfig blurConfig = getBlurConfig(editorState, editorState.mCurrentIndex);
@@ -1203,6 +1245,14 @@ public class QRCensorEditorPage extends StatefulView<Activity> implements Requir
                 mToggleBlurShape.check(R.id.button_shape_square);
             } else {
                 mToggleBlurShape.check(R.id.button_shape_ellipse);
+            }
+            if (blurConfig.getStyle() == BlurConfig.STYLE_SOLID) {
+                mToggleCensorStyle.check(R.id.button_style_solid);
+            } else if (blurConfig.getStyle() == BlurConfig.STYLE_PIXELATE) {
+                mToggleCensorStyle.check(R.id.button_style_pixelate);
+            } else {
+                // unknown/legacy style falls back to blur
+                mToggleCensorStyle.check(R.id.button_style_blur);
             }
             mSliderBlurStrength.setValue(blurConfig.getStrength());
         } finally {

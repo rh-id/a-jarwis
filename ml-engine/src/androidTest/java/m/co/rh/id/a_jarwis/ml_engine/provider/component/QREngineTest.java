@@ -2,6 +2,7 @@ package m.co.rh.id.a_jarwis.ml_engine.provider.component;
 
 import static junit.framework.TestCase.assertNotNull;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
@@ -581,6 +582,64 @@ public class QREngineTest {
             single.recycle();
             pair.recycle();
         }
+    }
+
+    /**
+     * The issue #23 oracle: every censor style (blur, solid, pixelate) at the
+     * maximum strength must render both QR assets undecodable, for BOTH
+     * censor shapes, verified against the engine decoder AND the independent
+     * ZXing oracle (the issue's effectiveness oracle).
+     * Low-strength pixelate deliberately carries no undecodability guarantee
+     * (block ≈ QR module size at strength 1), the oracle pins STRENGTH_MAX
+     * only.
+     */
+    @Test
+    public void qrCensor_everyStyleUndecodable() {
+        int[] shapes = {BlurConfig.SHAPE_SQUARE, BlurConfig.SHAPE_ELLIPSE};
+        int[] styles = {BlurConfig.STYLE_BLUR, BlurConfig.STYLE_SOLID,
+                BlurConfig.STYLE_PIXELATE};
+        int[] assets = {R.raw.qr_test_code_pair, R.raw.qr_test_code};
+        for (int assetId : assets) {
+            Bitmap bitmap = decodeRaw(assetId);
+            try {
+                List<Rect> rects = mQrEngine.detectQrCodes(bitmap);
+                assertFalse("the test asset must contain at least one QR code",
+                        rects.isEmpty());
+                for (int shape : shapes) {
+                    for (int style : styles) {
+                        BlurConfig config =
+                                new BlurConfig(shape, BlurConfig.STRENGTH_MAX, style);
+                        Bitmap censored = mFaceEngine.blurFacesAt(bitmap, rects, config);
+                        try {
+                            assertTrue("the engine decoder must not decode the "
+                                            + styleName(style) + " censored asset",
+                                    mQrEngine.decodeQrCodes(censored).isEmpty());
+                            assertTrue("ZXing must not read any payload from the "
+                                            + styleName(style) + " censored asset",
+                                    readWithZxing(censored).isEmpty());
+                        } finally {
+                            censored.recycle();
+                        }
+                    }
+                }
+            } finally {
+                bitmap.recycle();
+            }
+        }
+    }
+
+    /**
+     * @return a readable name of the given BlurConfig style constant for the
+     * assertion messages
+     */
+    private static String styleName(int style) {
+        if (style == BlurConfig.STYLE_SOLID) {
+            return "solid";
+        }
+        if (style == BlurConfig.STYLE_PIXELATE) {
+            return "pixelate";
+        }
+        return "blur";
     }
 
     /**

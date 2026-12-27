@@ -27,6 +27,8 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
 
 import m.co.rh.id.a_jarwis.base.provider.component.helper.FileHelper;
 import m.co.rh.id.a_jarwis.ml_engine.model.BlurConfig;
@@ -239,6 +241,75 @@ public class PersonSegEngineTest {
     }
 
     /**
+     * The issue #23 censor styles of the blur mode: every style keeps the
+     * person region pixel sharp while the background changes — SOLID to
+     * exactly opaque black (every zero-mask border sample), PIXELATE and
+     * BLUR away from the original content (at least one zero-mask border
+     * sample, a mosaic/blur block of a flat region may legitimately keep its
+     * colour at a single sample point).
+     */
+    @Test
+    public void blurBackground_censorStylesKeepPersonChangeBackground() throws Exception {
+        Bitmap bitmap = decodeTestImage(R.raw.abbas_kiarostami_0001);
+        PersonSegMask mask = null;
+        try {
+            mask = mPersonSegEngine.computeMask(bitmap);
+            List<int[]> backgroundSamples = zeroMaskBorderSamples(mask.mMask);
+            assertFalse("no clean background sample found",
+                    backgroundSamples.isEmpty());
+            int[] styles = {BlurConfig.STYLE_BLUR, BlurConfig.STYLE_SOLID,
+                    BlurConfig.STYLE_PIXELATE};
+            for (int style : styles) {
+                Bitmap result = null;
+                try {
+                    result = mPersonSegEngine.blurBackground(bitmap, mask,
+                            new BlurConfig(BlurConfig.SHAPE_ELLIPSE,
+                                    BlurConfig.STRENGTH_MAX, style), 1f);
+                    // the person center is composited from the sharp original,
+                    // the soft mask allows a tiny blending residual
+                    int centerExpected = bitmap.getPixel(bitmap.getWidth() / 2,
+                            bitmap.getHeight() / 2);
+                    int centerActual = result.getPixel(bitmap.getWidth() / 2,
+                            bitmap.getHeight() / 2);
+                    assertTrue("the person center is not sharp in the "
+                                    + styleName(style) + " style (expected "
+                                    + Integer.toHexString(centerExpected) + " got "
+                                    + Integer.toHexString(centerActual) + ")",
+                            maxChannelDiff(centerExpected, centerActual) <= 3);
+                    int maxBackgroundDiff = 0;
+                    for (int[] sample : backgroundSamples) {
+                        int expected = bitmap.getPixel(sample[0], sample[1]);
+                        int actual = result.getPixel(sample[0], sample[1]);
+                        if (style == BlurConfig.STYLE_SOLID) {
+                            assertEquals("the solid background sample at "
+                                            + sample[0] + "," + sample[1]
+                                            + " must be exactly black",
+                                    Color.BLACK, actual);
+                        }
+                        maxBackgroundDiff = Math.max(maxBackgroundDiff,
+                                maxChannelDiff(expected, actual));
+                    }
+                    if (style != BlurConfig.STYLE_SOLID) {
+                        assertTrue("the background is not visibly changed in the "
+                                        + styleName(style) + " style (max sampled diff "
+                                        + maxBackgroundDiff + ")",
+                                maxBackgroundDiff > 1);
+                    }
+                } finally {
+                    if (result != null) {
+                        result.recycle();
+                    }
+                }
+            }
+        } finally {
+            if (mask != null) {
+                mask.release();
+            }
+            bitmap.recycle();
+        }
+    }
+
+    /**
      * removeBackground keeps only the person: the result is ARGB_8888, the
      * background corners turn fully transparent while the person center
      * stays (nearly) opaque through the mask, for the transparent PNG export.
@@ -384,5 +455,52 @@ public class PersonSegEngineTest {
                 Math.max(
                         Math.abs(Color.green(expected) - Color.green(actual)),
                         Math.abs(Color.blue(expected) - Color.blue(actual))));
+    }
+
+    /**
+     * Border frame sample points (the exact border and a few pixels inside
+     * it, the backgroundEdgeDiff sampling) whose mask value is exactly 0, so
+     * a style assertion can rely on pure background pixels (e.g. the exact
+     * black solid overlay).
+     */
+    private static List<int[]> zeroMaskBorderSamples(Mat mask) {
+        int cols = mask.cols();
+        int rows = mask.rows();
+        List<int[]> samples = new ArrayList<>();
+        byte[] row = new byte[cols];
+        for (int y = 0; y < rows; y += 8) {
+            mask.get(y, 0, row);
+            int[] xs = {0, 11, cols - 1, cols - 12};
+            for (int x : xs) {
+                if ((row[x] & 0xFF) == 0) {
+                    samples.add(new int[]{x, y});
+                }
+            }
+        }
+        byte[] column = new byte[rows];
+        for (int x = 0; x < cols; x += 8) {
+            mask.col(x).get(0, 0, column);
+            int[] ys = {0, 11, rows - 1, rows - 12};
+            for (int y : ys) {
+                if ((column[y] & 0xFF) == 0) {
+                    samples.add(new int[]{x, y});
+                }
+            }
+        }
+        return samples;
+    }
+
+    /**
+     * @return a readable name of the given BlurConfig style constant for the
+     * assertion messages
+     */
+    private static String styleName(int style) {
+        if (style == BlurConfig.STYLE_SOLID) {
+            return "solid";
+        }
+        if (style == BlurConfig.STYLE_PIXELATE) {
+            return "pixelate";
+        }
+        return "blur";
     }
 }
