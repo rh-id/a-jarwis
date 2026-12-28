@@ -159,4 +159,6 @@
     <string name="id_photo_warning_no_face">Aucun visage détecté — un recadrage centré est utilisé</string>
     <string name="id_photo_disclaimer">Pour un usage officiel, vérifiez toujours les exigences photo de l\'autorité émettrice</string>
     <string name="id_photo_preparing_sheet">Préparation de la planche d\'impression…</string>
+    <string name="title_share_target_chooser">Sélectionner un outil pour %1$d image(s)</string>
+    <string name="failed_to_load_shared_image">Échec du chargement des images partagées</string>
 </resources>

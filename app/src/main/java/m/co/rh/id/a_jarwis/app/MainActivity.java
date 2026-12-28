@@ -3,6 +3,7 @@ package m.co.rh.id.a_jarwis.app;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.drawable.ColorDrawable;
+import android.net.Uri;
 import android.os.Bundle;
 import android.util.TypedValue;
 
@@ -19,14 +20,19 @@ import androidx.core.view.WindowInsetsCompat;
 
 import com.google.android.material.color.DynamicColors;
 
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.subjects.PublishSubject;
+import m.co.rh.id.a_jarwis.app.provider.component.ShareIntake;
+import m.co.rh.id.a_jarwis.app.ui.page.common.ShareIntentHandler;
 import m.co.rh.id.a_jarwis.base.BaseApplication;
 import m.co.rh.id.a_jarwis.base.provider.RxProviderModule;
 import m.co.rh.id.a_jarwis.base.rx.RxDisposer;
 import m.co.rh.id.a_jarwis.settings.provider.component.SettingsSharedPreferences;
+import m.co.rh.id.anavigator.NavRoute;
+import m.co.rh.id.anavigator.StatefulView;
 import m.co.rh.id.anavigator.component.INavigator;
 import m.co.rh.id.anavigator.component.NavBackEvent;
 import m.co.rh.id.anavigator.component.NavOnRouteChangedListener;
@@ -40,6 +46,8 @@ public class MainActivity extends AppCompatActivity {
     private PublishSubject<Boolean> mRebuildUi;
     private INavigator mNavigator;
     private NavOnRouteChangedListener mRouteChangedListener;
+    // app-scoped holder of the images shared into the app (issue #25)
+    private ShareIntake mShareIntake;
 
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
@@ -103,6 +111,21 @@ public class MainActivity extends AppCompatActivity {
         // MainApplication always registers a navigator for this activity, so
         // resolve it directly
         mNavigator = BaseApplication.of(this).getNavigator(this);
+        // share intake (issue #25): stash the images of a share intent
+        // BEFORE the route-changed listener below is registered, so a
+        // saved-state restore (which fires the listener with
+        // previous == null during super.onCreate) can already deliver. The
+        // call runs on EVERY create — a process death mid-share relaunches
+        // the activity with the ORIGINAL share intent (the task's
+        // ActivityRecord intent survives both setIntent and the death) and
+        // THAT relaunch must still deliver. Whether the incoming intent is
+        // a fresh share or the duplicate echo of an already delivered one
+        // is decided inside stashShareIntent from the saved instance state
+        // and the persisted delivered-marker. The stash replaces the
+        // activity intent with a plain one afterwards so a later IN-MEMORY
+        // recreation never re-delivers the same share.
+        mShareIntake = BaseApplication.of(this).getProvider().get(ShareIntake.class);
+        stashShareIntent(getIntent(), savedInstanceState);
         final OnBackPressedCallback callback = new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
@@ -126,8 +149,17 @@ public class MainActivity extends AppCompatActivity {
         };
         getOnBackPressedDispatcher().addCallback(this, callback);
         // the single enabled-state sync point: fires on every push/pop AND
-        // once after a saved-state restore (previous == null)
-        mRouteChangedListener = (previous, current) -> callback.setEnabled(mNavigator.shouldInterceptBack());
+        // once after a saved-state restore (previous == null). The same
+        // event also drives the pending share delivery (issue #25): a share
+        // stashed on create/onNewIntent is handed to the current route as
+        // soon as that route can receive it, which covers the fresh cold
+        // start (Splash replaces to Home), the restore case above, and the
+        // deferral while the user is deep inside another page (the stash
+        // waits until Home becomes the current route again)
+        mRouteChangedListener = (previous, current) -> {
+            callback.setEnabled(mNavigator.shouldInterceptBack());
+            deliverPendingShare(current);
+        };
         mNavigator.addOnRouteChangedListener(mRouteChangedListener);
         callback.setEnabled(mNavigator.shouldInterceptBack());
         super.onCreate(savedInstanceState);
@@ -160,6 +192,36 @@ public class MainActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        // a share while the app is already running arrives here (singleTop
+        // launchMode), stash it like a fresh create and try to deliver right
+        // away when the current route can already receive it so the user
+        // does not have to wait for the next route change. A share arriving
+        // here is ALWAYS a genuinely new one (the system only fires
+        // onNewIntent for a freshly delivered intent), so null is passed as
+        // the saved state to route through the new-share branch
+        stashShareIntent(intent, null);
+        if (mNavigator != null) {
+            deliverPendingShare(mNavigator.getCurrentRoute());
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // last-chance delivery of a pending share: covers a share stashed
+        // through onNewIntent while the activity was in the background whose
+        // immediate delivery was deferred (current route could not receive
+        // it), the route-changed event and this resume attempt together
+        // make the delivery independent of the arrival order
+        if (mNavigator != null) {
+            deliverPendingShare(mNavigator.getCurrentRoute());
+        }
+    }
+
+    @Override
     protected void onDestroy() {
         super.onDestroy();
         // leak guard: the navigator is application-scoped and outlives this
@@ -172,6 +234,81 @@ public class MainActivity extends AppCompatActivity {
         mProvider = null;
         mRebuildUi.onComplete();
         mRebuildUi = null;
+        mShareIntake = null;
+    }
+
+    /**
+     * Stash the images of the given intent when it is a share intent
+     * (issue #25) and sanitize the activity intent (the share is replaced
+     * with a plain non-share intent so a later IN-MEMORY recreation of the
+     * activity, which re-runs onCreate with getIntent, carries no share
+     * anymore). A failed extraction (no usable uri) stashes nothing and
+     * still sanitizes, a broken share must not loop on every recreation.
+     * <p>
+     * setIntent alone cannot stop a RECREATE-AFTER-DEATH re-delivery: the
+     * system relaunches the dead activity with the task's original
+     * ActivityRecord intent (the surviving setIntent replacement is
+     * irrelevant there), so the incoming share intent of a recreate is
+     * indistinguishable from the share intent of a fresh cold start by the
+     * intent itself. The persisted delivered-marker of ShareIntake makes
+     * them distinguishable (issue #25 review fix):
+     * <ul>
+     * <li>marker SET + a saved instance state (a recreate): the share was
+     * already delivered, its chooser route was pushed and restores itself
+     * from the snapshot with its own route args — DROP the incoming share
+     * (no stash, no delivery) and keep the marker so the restored chooser
+     * stays the single owner of the flow</li>
+     * <li>any other incoming share — a fresh cold start
+     * (savedInstanceState == null, the original share intent being the
+     * launch intent) or an onNewIntent delivery (always a genuinely new
+     * share) — CLEAR any stale marker first (it can only be left over from
+     * a chooser that never completed) and stash normally. This keeps the
+     * pre-delivery death recovery working: a share whose process died
+     * BEFORE the chooser was pushed has no marker, so the relaunch
+     * re-stashes and delivers it.</li>
+     * </ul>
+     */
+    private void stashShareIntent(Intent intent, Bundle savedInstanceState) {
+        if (mShareIntake == null || !ShareIntake.isShareIntent(intent)) {
+            return;
+        }
+        if (mShareIntake.isDelivered() && savedInstanceState != null) {
+            // recreate-after-death of an already delivered share (the
+            // chooser route is coming back from the snapshot): drop the
+            // duplicate, do NOT deliver and do NOT clear the marker (the
+            // restored chooser still owns the flow and clears the marker
+            // when it completes)
+            setIntent(new Intent());
+            return;
+        }
+        // a genuinely new share: clear the stale marker (if any) before
+        // stashing so the marker never blocks a future share
+        mShareIntake.clearDelivered();
+        mShareIntake.stash(ShareIntake.extract(intent, getContentResolver()));
+        setIntent(new Intent());
+    }
+
+    /**
+     * Deliver the pending share stash to the given current route, one-shot
+     * (the stash is consumed on delivery). The route only receives the
+     * share when its StatefulView implements {@link ShareIntentHandler}
+     * (today only the home page), otherwise the stash is kept for the next
+     * attempt (route change toward home, or the next onResume).
+     */
+    private void deliverPendingShare(NavRoute currentRoute) {
+        if (mShareIntake == null || !mShareIntake.hasPending()) {
+            return;
+        }
+        if (currentRoute == null) {
+            return;
+        }
+        StatefulView statefulView = currentRoute.getStatefulView();
+        if (statefulView instanceof ShareIntentHandler) {
+            List<Uri> pendingUris = mShareIntake.consumePending();
+            if (pendingUris != null) {
+                ((ShareIntentHandler) statefulView).onSharedImages(pendingUris);
+            }
+        }
     }
 
     private static NavBackEvent toNavBackEvent(BackEventCompat backEvent) {

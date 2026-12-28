@@ -2,6 +2,7 @@ package m.co.rh.id.a_jarwis.app.provider;
 
 import android.app.Application;
 
+import m.co.rh.id.a_jarwis.app.provider.component.ShareIntake;
 import m.co.rh.id.a_jarwis.base.provider.BaseProviderModule;
 import m.co.rh.id.a_jarwis.base.provider.IStatefulViewProvider;
 import m.co.rh.id.a_jarwis.base.provider.RxProviderModule;
@@ -27,6 +28,11 @@ public class AppProviderModule implements ProviderModule {
         providerRegistry.registerModule(new MLEngineProviderModule());
 
         providerRegistry.registerPool(IStatefulViewProvider.class, () -> new StatefulViewProvider(provider));
+        // app-scoped holder of the images shared into the app (issue #25),
+        // MainActivity stashes the extraction here and delivers the stash
+        // to the current route, HomeWorkflow marks/clears the persisted
+        // delivered-marker around the chooser route lifetime
+        providerRegistry.register(ShareIntake.class, () -> new ShareIntake(provider));
         // it is safer to register navigator last in case it needs dependency from all above, provider can be passed here
         providerRegistry.register(NavigatorProvider.class, () -> new NavigatorProvider(mApplication, provider));
     }

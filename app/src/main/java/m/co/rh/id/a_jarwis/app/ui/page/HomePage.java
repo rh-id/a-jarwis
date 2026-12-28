@@ -3,15 +3,20 @@ package m.co.rh.id.a_jarwis.app.ui.page;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 
+import androidx.annotation.NonNull;
 import androidx.core.view.GravityCompat;
 import androidx.drawerlayout.widget.DrawerLayout;
 
+import java.util.List;
+
 import m.co.rh.id.a_jarwis.R;
 import m.co.rh.id.a_jarwis.app.ui.component.HomeDrawerSV;
+import m.co.rh.id.a_jarwis.app.ui.page.common.ShareIntentHandler;
 import m.co.rh.id.a_jarwis.base.constants.Routes;
 import m.co.rh.id.a_jarwis.base.provider.IStatefulViewProvider;
 import m.co.rh.id.a_jarwis.base.ui.component.AppBarSV;
@@ -26,7 +31,7 @@ import m.co.rh.id.anavigator.component.NavOnRequestPermissionResult;
 import m.co.rh.id.anavigator.component.RequireComponent;
 import m.co.rh.id.aprovider.Provider;
 
-public class HomePage extends StatefulView<Activity> implements RequireComponent<Provider>, NavOnBackPressed<Activity>, NavOnActivityResult<Activity>, NavOnRequestPermissionResult<Activity>, View.OnClickListener {
+public class HomePage extends StatefulView<Activity> implements RequireComponent<Provider>, NavOnBackPressed<Activity>, NavOnActivityResult<Activity>, NavOnRequestPermissionResult<Activity>, ShareIntentHandler, View.OnClickListener {
     private static final String TAG = "HomePage";
 
     @NavInject
@@ -163,5 +168,10 @@ public class HomePage extends StatefulView<Activity> implements RequireComponent
     @Override
     public void onRequestPermissionsResult(View currentView, Activity activity, INavigator INavigator, int requestCode, String[] permissions, int[] grantResults) {
         mWorkflow.onPermissionResult(requestCode, grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED);
+    }
+
+    @Override
+    public void onSharedImages(@NonNull List<Uri> uris) {
+        mWorkflow.onSharedImages(uris);
     }
 }

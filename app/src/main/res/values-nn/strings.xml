@@ -159,4 +159,6 @@
     <string name="id_photo_warning_no_face">Ingen andlet oppdaga — eit sentrert utsnitt vert brukt</string>
     <string name="id_photo_disclaimer">For offisiell bruk bør du alltid sjekke fotokrava frå utgjevaren</string>
     <string name="id_photo_preparing_sheet">Førebur utskriftsark…</string>
+    <string name="title_share_target_chooser">Vel verktøy for %1$d bilete</string>
+    <string name="failed_to_load_shared_image">Klarte ikkje å lasta inn delte bilete</string>
 </resources>

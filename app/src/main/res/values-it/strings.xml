@@ -159,4 +159,6 @@
     <string name="id_photo_warning_no_face">Nessun volto rilevato — viene usato un ritaglio centrato</string>
     <string name="id_photo_disclaimer">Per uso ufficiale, verifica sempre i requisiti fotografici dell\'autorità emittente</string>
     <string name="id_photo_preparing_sheet">Preparazione del foglio di stampa…</string>
+    <string name="title_share_target_chooser">Seleziona uno strumento per %1$d immagine/i</string>
+    <string name="failed_to_load_shared_image">Caricamento delle immagini condivise non riuscito</string>
 </resources>

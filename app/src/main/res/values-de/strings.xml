@@ -159,4 +159,6 @@
     <string name="id_photo_warning_no_face">Kein Gesicht erkannt — ein zentrierter Ausschnitt wird verwendet</string>
     <string name="id_photo_disclaimer">Prüfen Sie für die offizielle Nutzung immer die Fotoanforderungen der ausstellenden Behörde</string>
     <string name="id_photo_preparing_sheet">Druckbogen wird vorbereitet…</string>
+    <string name="title_share_target_chooser">Werkzeug für %1$d Bild(er) auswählen</string>
+    <string name="failed_to_load_shared_image">Freigegebene Bilder konnten nicht geladen werden</string>
 </resources>

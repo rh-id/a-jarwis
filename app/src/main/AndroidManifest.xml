@@ -39,6 +39,17 @@
 
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- share-into-the-app entry point (issue #25): images shared from
+                 other apps (single ACTION_SEND or ACTION_SEND_MULTIPLE) land on
+                 MainActivity, the intake is extracted and stashed by ShareIntake -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+
+                <data android:mimeType="image/*" />
+            </intent-filter>
         </activity>
 
         <!-- exported=false is intentional: the system Settings app launches the

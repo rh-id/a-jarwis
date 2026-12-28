@@ -21,6 +21,7 @@ import m.co.rh.id.a_jarwis.app.ui.page.HomePage;
 import m.co.rh.id.a_jarwis.app.ui.page.QRScannerPage;
 import m.co.rh.id.a_jarwis.app.ui.page.SplashPage;
 import m.co.rh.id.a_jarwis.app.ui.page.common.ModelDownloadDialog;
+import m.co.rh.id.a_jarwis.app.ui.page.common.ShareTargetChooserDialog;
 import m.co.rh.id.a_jarwis.app.ui.page.editor.BackgroundRemovalEditorPage;
 import m.co.rh.id.a_jarwis.app.ui.page.editor.FaceEditorPage;
 import m.co.rh.id.a_jarwis.app.ui.page.editor.LensBlurEditorPage;
@@ -81,6 +82,7 @@ public class NavigatorProvider implements ProviderDisposable {
         navMap.put(Routes.PHOTO_RESTORE_EDITOR_PAGE, (args, activity) -> new PhotoRestoreEditorPage());
         navMap.put(Routes.AI_DETECT_PAGE, (args, activity) -> new AIDetectPage());
         navMap.put(Routes.MODEL_DOWNLOAD_PAGE, (args, activity) -> new ModelDownloadDialog());
+        navMap.put(Routes.SHARE_CHOOSER_PAGE, (args, activity) -> new ShareTargetChooserDialog());
         navMap.put(Routes.SETTINGS_PAGE, (args, activity) -> new SettingsPage());
         navMap.put(Routes.DONATIONS_PAGE, (args, activity) -> new DonationsPage());
         navMap.putAll(mNavExtDialogConfig.getNavMap());

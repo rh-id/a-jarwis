@@ -159,4 +159,6 @@
     <string name="id_photo_warning_no_face">Ingen ansikt oppdaget — et sentrert utsnitt brukes</string>
     <string name="id_photo_disclaimer">For offisiell bruk bør du alltid sjekke fotokravene fra utstederen</string>
     <string name="id_photo_preparing_sheet">Forbereder utskriftsark…</string>
+    <string name="title_share_target_chooser">Velg verktøy for %1$d bilde(r)</string>
+    <string name="failed_to_load_shared_image">Kunne ikke laste inn delte bilder</string>
 </resources>

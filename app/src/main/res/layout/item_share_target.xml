@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One selectable row of the share target chooser dialog (issue #25):
+     the tool icon next to the tool title, styled after the home page
+     tiles (same tint and text color, see Theme.Asnapblur.HomeMenuButton).
+     The horizontal LinearLayout is RTL-safe (start/end paddings and
+     margins only). The icon is decorative, the title next to it carries
+     the row's meaning. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:minHeight="?attr/listPreferredItemHeight"
+    android:orientation="horizontal"
+    android:paddingStart="@dimen/text_margin"
+    android:paddingEnd="@dimen/text_margin">
+
+    <androidx.appcompat.widget.AppCompatImageView
+        android:id="@+id/icon_target"
+        android:layout_width="32dp"
+        android:layout_height="32dp"
+        android:contentDescription="@null"
+        android:importantForAccessibility="no"
+        app:tint="?attr/colorSecondary" />
+
+    <androidx.appcompat.widget.AppCompatTextView
+        android:id="@+id/text_title"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/text_margin"
+        android:textColor="@color/daynight_gray_700_white"
+        android:textSize="@dimen/medium_body_text" />
+</LinearLayout>

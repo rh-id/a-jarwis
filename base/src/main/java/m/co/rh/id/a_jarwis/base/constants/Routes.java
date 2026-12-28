@@ -16,6 +16,7 @@ public class Routes {
     public static final String PHOTO_RESTORE_EDITOR_PAGE = "/editor/photoRestore";
     public static final String AI_DETECT_PAGE = "/aiDetect";
     public static final String MODEL_DOWNLOAD_PAGE = "/common/modelDownload";
+    public static final String SHARE_CHOOSER_PAGE = "/common/shareChooser";
     public static final String SETTINGS_PAGE = "/settings";
     public static final String DONATIONS_PAGE = "/donations";
     public static final String STORAGE_PAGE = "/storage";

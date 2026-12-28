@@ -159,4 +159,6 @@
     <string name="id_photo_warning_no_face">Tidak ada wajah terdeteksi — krop tengah digunakan</string>
     <string name="id_photo_disclaimer">Untuk penggunaan resmi, selalu periksa persyaratan foto dari otoritas penerbit</string>
     <string name="id_photo_preparing_sheet">Menyiapkan lembar cetak…</string>
+    <string name="title_share_target_chooser">Pilih alat untuk %1$d gambar</string>
+    <string name="failed_to_load_shared_image">Gagal memuat gambar yang dibagikan</string>
 </resources>

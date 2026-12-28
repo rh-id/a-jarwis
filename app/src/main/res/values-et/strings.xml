@@ -159,4 +159,6 @@
     <string name="id_photo_warning_no_face">Nägu ei tuvastatud — kasutatakse keskmist käriget</string>
     <string name="id_photo_disclaimer">Ametlikuks kasutamiseks kontrollige alati väljaandva asutuse nõudeid</string>
     <string name="id_photo_preparing_sheet">Printlehe ettevalmistamine…</string>
+    <string name="title_share_target_chooser">Vali tööriist %1$d pildi jaoks</string>
+    <string name="failed_to_load_shared_image">Jagatud piltide laadimine ebaõnnestus</string>
 </resources>

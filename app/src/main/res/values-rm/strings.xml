@@ -159,4 +159,6 @@
     <string name="id_photo_warning_no_face">Negin fatsch chattà — ina sectura centrala vegn duvrada</string>
     <string name="id_photo_disclaimer">Per l\'utilisaziun uffiziala controlai adina las pretensuns da foto da l\'autoritad emissiva</string>
     <string name="id_photo_preparing_sheet">Il fog da stampar vegn preparà…</string>
+    <string name="title_share_target_chooser">Tscherner in instrument per %1$d maletg(s)</string>
+    <string name="failed_to_load_shared_image">Chargiar ils maletgs partids n\'è betg reussì</string>
 </resources>

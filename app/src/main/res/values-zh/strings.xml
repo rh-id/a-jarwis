@@ -159,4 +159,6 @@
     <string name="id_photo_warning_no_face">未检测到人脸 — 使用居中裁剪</string>
     <string name="id_photo_disclaimer">正式用途请务必核对签发机构的照片要求</string>
     <string name="id_photo_preparing_sheet">正在生成打印排版…</string>
+    <string name="title_share_target_chooser">为 %1$d 张图片选择工具</string>
+    <string name="failed_to_load_shared_image">加载分享的图片失败</string>
 </resources>

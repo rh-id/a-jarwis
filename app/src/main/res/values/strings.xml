@@ -1,4 +1,4 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name" translatable="false">Jarwis</string>
     <string name="title_download_model">Download AI model?</string>
     <string name="msg_model_download_prompt">This feature requires the following AI model(s) to be downloaded once over the internet:\n\n%s</string>
@@ -163,4 +163,8 @@
     <string name="id_photo_warning_no_face">No face detected — a centered crop is used</string>
     <string name="id_photo_disclaimer">For official use, always check the photo requirements of the issuing authority</string>
     <string name="id_photo_preparing_sheet">Preparing print sheet…</string>
+    <!-- the plural-neutral "image(s)" form is deliberate (one shared string
+         for any count), the PluralsCandidate heuristic false-positives on it -->
+    <string name="title_share_target_chooser" tools:ignore="PluralsCandidate">Select a tool for %1$d image(s)</string>
+    <string name="failed_to_load_shared_image">Couldn\'t load shared image(s)</string>
 </resources>

@@ -11,21 +11,26 @@ import android.widget.Toast;
 
 import androidx.core.app.ActivityCompat;
 
+import java.io.File;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
 
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import m.co.rh.id.a_jarwis.R;
+import m.co.rh.id.a_jarwis.app.provider.component.ShareIntake;
 import m.co.rh.id.a_jarwis.app.ui.page.common.ModelDownloadDialog;
 import m.co.rh.id.a_jarwis.app.ui.page.nav.param.SelectedChoice;
+import m.co.rh.id.a_jarwis.app.ui.page.nav.param.ShareTarget;
 import m.co.rh.id.a_jarwis.app.ui.page.nav.param.UriList;
 import m.co.rh.id.a_jarwis.base.constants.Routes;
 import m.co.rh.id.a_jarwis.base.provider.IStatefulViewProvider;
+import m.co.rh.id.a_jarwis.base.provider.component.helper.FileHelper;
 import m.co.rh.id.a_jarwis.base.rx.RxDisposer;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.AIDetectEngine;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.DepthEngine;
@@ -54,6 +59,16 @@ class HomeWorkflow implements Serializable {
     private static final String DISPOSABLE_LENS_BLUR_GATE = "DISPOSABLE_LENS_BLUR_GATE";
     private static final String DISPOSABLE_SUBJECT_GATE = "DISPOSABLE_SUBJECT_GATE";
 
+    // RxDisposer key of the shared-image intake copy (issue #25), one key
+    // for the whole batch so a re-share replaces (and disposes) the stale
+    // in-flight copy of the previous share
+    private static final String DISPOSABLE_SHARE_INTAKE = "homeWorkflow_shareIntake";
+
+    // file name prefix of the private temp copies made from the images
+    // shared into the app, the aged purge of the next share session deletes
+    // everything older than one hour under this prefix
+    private static final String FILE_NAME_PREFIX_SHARE_INTAKE = "share_intake_";
+
     private static final int REQUEST_CODE_IMAGE_BLUR_FACE = 1;
     private static final int REQUEST_CODE_IMAGE_NST_APPLY_PICTURE = 4;
     private static final int REQUEST_CODE_IMAGE_QR_CENSOR = 5;
@@ -78,6 +93,11 @@ class HomeWorkflow implements Serializable {
     private transient ExecutorService mExecutorService;
     private transient RxDisposer mRxDisposer;
     private transient ILogger mLogger;
+    // temp file helper of the shared-image intake copies
+    private transient FileHelper mFileHelper;
+    // app-scoped share intake, owns the persisted delivered-marker of the
+    // share target chooser (set before the push, cleared on completion)
+    private transient ShareIntake mShareIntake;
 
     private interface ContinueAction extends Serializable {
         void run();
@@ -93,6 +113,12 @@ class HomeWorkflow implements Serializable {
         mExecutorService = svProvider.get(ExecutorService.class);
         mRxDisposer = svProvider.get(RxDisposer.class);
         mLogger = svProvider.get(ILogger.class);
+        // FileHelper is eagerly registered, this get() never blocks (same
+        // idiom as the editor pages resolving their mFileHelper)
+        mFileHelper = svProvider.get(FileHelper.class);
+        // the nested provider resolves the app-scoped ShareIntake of the
+        // root provider (same fall-through as FileHelper)
+        mShareIntake = svProvider.get(ShareIntake.class);
         mFaceEngine = svProvider.lazyGet(FaceEngine.class);
         mPersonSegEngine = svProvider.lazyGet(PersonSegEngine.class);
         mMagicEraserEngine = svProvider.lazyGet(MagicEraserEngine.class);
@@ -365,6 +391,169 @@ class HomeWorkflow implements Serializable {
                 });
     }
 
+    /**
+     * Entry point of the images shared into the app (issue #25): the
+     * MainActivity route-changed listener delivers the extracted share uris
+     * here once the home page is the current route. Unlike the tile flows
+     * there is NO WRITE_EXTERNAL_STORAGE permission request (the sending
+     * app already granted the read access), the shared uris are instead
+     * copied into private temp files FIRST so the editors never depend on
+     * the short-lived sender grant. The whole batch is copied under ONE
+     * RxDisposer key on the app executor (a re-share replaces the stale
+     * in-flight copy of the previous share), and a stale-copy aged purge
+     * runs before the copies. Failed copies are dropped; when EVERY copy
+     * fails the user is toasted and the flow aborts, otherwise the share
+     * target chooser opens with the surviving file uris.
+     *
+     * @param uris the shared image uris extracted by ShareIntake
+     */
+    public void onSharedImages(List<Uri> uris) {
+        if (uris == null || uris.isEmpty()) {
+            return;
+        }
+        mRxDisposer.add(DISPOSABLE_SHARE_INTAKE, Single.fromCallable(() -> {
+                    // aged purge of the stale intake copies of a previous
+                    // share session (the editors purge only their own prefixes)
+                    mFileHelper.deleteTempFiles(FILE_NAME_PREFIX_SHARE_INTAKE,
+                            TimeUnit.HOURS.toMillis(1));
+                    List<File> copiedFiles = new ArrayList<>();
+                    for (int i = 0; i < uris.size(); i++) {
+                        // the file name MUST contain a dot, copySourceToTempFile
+                        // cuts the extension at the last dot
+                        File copiedFile = mFileHelper.copySourceToTempFile(
+                                FILE_NAME_PREFIX_SHARE_INTAKE + i + ".jpg", uris.get(i));
+                        if (copiedFile != null) {
+                            copiedFiles.add(copiedFile);
+                        }
+                    }
+                    return copiedFiles;
+                })
+                .subscribeOn(Schedulers.from(mExecutorService))
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(this::onSharedImagesCopied, throwable -> {
+                    mLogger.e(TAG, "Failed to copy the shared images", throwable);
+                    Toast.makeText(mNavigator.getActivity(),
+                            R.string.failed_to_load_shared_image, Toast.LENGTH_LONG).show();
+                }));
+    }
+
+    /**
+     * Open the share target chooser with the copied intake files as
+     * file:// uri strings (private cache files that survive a process
+     * death, unlike the sender's original content uris).
+     *
+     * @param copiedFiles the successfully copied intake temp files
+     */
+    private void onSharedImagesCopied(List<File> copiedFiles) {
+        if (copiedFiles.isEmpty()) {
+            // every copy failed, nothing to share
+            Toast.makeText(mNavigator.getActivity(),
+                    R.string.failed_to_load_shared_image, Toast.LENGTH_LONG).show();
+            return;
+        }
+        ArrayList<String> uris = new ArrayList<>();
+        for (File copiedFile : copiedFiles) {
+            uris.add(Uri.fromFile(copiedFile).toString());
+        }
+        // the share is delivered the moment this route is pushed: the
+        // persisted marker tells MainActivity's recreate path that a
+        // relaunch carrying the ORIGINAL share intent is a DUPLICATE (the
+        // chooser restores itself from the snapshot with its own route
+        // args), not a share that still needs delivery (issue #25 review
+        // fix). It is cleared on ANY completion of this chooser below.
+        mShareIntake.markDelivered();
+        mNavigator.push(Routes.SHARE_CHOOSER_PAGE, new UriList(uris),
+                (navigator, navRoute, activity1, currentView) -> {
+                    // the chooser flow is over (picked or canceled), release
+                    // the delivered-marker so it can never block a future
+                    // share; this callback survives process death with the
+                    // route (NavRoute serializes its NavPopCallback), so the
+                    // pop of a RESTORED chooser also lands here
+                    mShareIntake.clearDelivered();
+                    Serializable serializable = navRoute.getRouteResult();
+                    if (!(serializable instanceof ShareTarget)) {
+                        return;
+                    }
+                    // the uris are recovered from the ROUTE ARGS and never
+                    // from a workflow field so a process death while the
+                    // chooser is open still completes the share after the
+                    // restore (the chooser route carries its own args copy)
+                    Serializable args = navRoute.getRouteArgs();
+                    if (!(args instanceof UriList)) {
+                        return;
+                    }
+                    List<String> uriStrings = ((UriList) args).getUris();
+                    if (uriStrings == null || uriStrings.isEmpty()) {
+                        return;
+                    }
+                    List<Uri> sharedUris = new ArrayList<>();
+                    for (String uriString : uriStrings) {
+                        sharedUris.add(Uri.parse(uriString));
+                    }
+                    startShareTargetEditor((ShareTarget) serializable, sharedUris);
+                });
+    }
+
+    /**
+     * Open the editor of the chosen share target with the given images.
+     * The share path routes through the SAME per-tool model gates as the
+     * home tile flows (the gates push the {@link ModelDownloadDialog} and
+     * continue on a POSITIVE result); Style/NST, QR censor and Redact have
+     * no gate (no model needed) and Photo Restore keeps its 64-bit gate
+     * FIRST, exactly mirroring the tile flow order.
+     *
+     * @param shareTarget the tool the user picked in the chooser
+     * @param uris        the copied intake file uris (file:// strings are
+     *                    parsed back, already capped by ShareIntake)
+     */
+    private void startShareTargetEditor(ShareTarget shareTarget, List<Uri> uris) {
+        switch (shareTarget) {
+            case BLUR_FACE:
+                startIfFaceModelsAvailable(() -> pushFaceEditor(uris));
+                break;
+            case NST:
+                // no model gate here, the style transfer downloads its
+                // missing model per style inside the editor
+                pushStyleEditor(uris);
+                break;
+            case QR_CENSOR:
+                // no model gate, the QR detection runs on the in-box
+                // OpenCV detector
+                pushQrCensorEditor(uris);
+                break;
+            case PORTRAIT:
+                startIfPortraitModelsAvailable(() -> pushPortraitEditor(uris));
+                break;
+            case LENS_BLUR:
+                startIfLensBlurModelsAvailable(() -> pushLensBlurEditor(uris));
+                break;
+            case MAGIC_ERASER:
+                startIfMagicEraserModelsAvailable(() -> pushMagicEraserEditor(uris));
+                break;
+            case REDACT:
+                // no model gate, the censoring runs on in-box OpenCV
+                pushRedactEditor(uris);
+                break;
+            case AI_DETECT:
+                startIfAIDetectModelsAvailable(() -> pushAIDetect(uris));
+                break;
+            case PHOTO_RESTORE:
+                // the 64-bit gate runs FIRST before any model download or
+                // editor open, mirroring the tile flow (see startPhotoRestore)
+                if (Build.SUPPORTED_64_BIT_ABIS.length == 0) {
+                    Toast.makeText(mNavigator.getActivity(),
+                            R.string.photo_restore_error_64bit_required,
+                            Toast.LENGTH_LONG).show();
+                    return;
+                }
+                startIfPhotoRestoreModelsAvailable(() -> pushPhotoRestoreEditor(uris));
+                break;
+            case BACKGROUND_REMOVAL:
+                startIfSubjectModelAvailable(() -> pushBackgroundRemovalEditor(uris));
+                break;
+        }
+    }
+
     private void pickImage(int requestCode) {
         pickImage(requestCode, true);
     }
@@ -420,33 +609,32 @@ class HomeWorkflow implements Serializable {
             return;
         }
         if (requestCode == REQUEST_CODE_IMAGE_BLUR_FACE) {
-            pushFaceEditor(data);
+            pushFaceEditor(collectPickedUris(data));
         } else if (requestCode == REQUEST_CODE_IMAGE_NST_APPLY_PICTURE) {
-            pushStyleEditor(data);
+            pushStyleEditor(collectPickedUris(data));
         } else if (requestCode == REQUEST_CODE_IMAGE_QR_CENSOR) {
-            pushQrCensorEditor(data);
+            pushQrCensorEditor(collectPickedUris(data));
         } else if (requestCode == REQUEST_CODE_IMAGE_PORTRAIT) {
-            pushPortraitEditor(data);
+            pushPortraitEditor(collectPickedUris(data));
         } else if (requestCode == REQUEST_CODE_IMAGE_MAGIC_ERASER) {
-            pushMagicEraserEditor(data);
+            pushMagicEraserEditor(collectPickedUris(data));
         } else if (requestCode == REQUEST_CODE_IMAGE_REDACT) {
-            pushRedactEditor(data);
+            pushRedactEditor(collectPickedUris(data));
         } else if (requestCode == REQUEST_CODE_IMAGE_AI_DETECT) {
-            pushAIDetect(data);
+            pushAIDetect(collectPickedUris(data));
         } else if (requestCode == REQUEST_CODE_IMAGE_RESTORE) {
-            pushPhotoRestoreEditor(data);
+            pushPhotoRestoreEditor(collectPickedUris(data));
         } else if (requestCode == REQUEST_CODE_IMAGE_LENS_BLUR) {
-            pushLensBlurEditor(data);
+            pushLensBlurEditor(collectPickedUris(data));
         } else if (requestCode == REQUEST_CODE_IMAGE_BACKGROUND_REMOVAL) {
-            pushBackgroundRemovalEditor(data);
+            pushBackgroundRemovalEditor(collectPickedUris(data));
         }
     }
 
     /**
-     * Push the interactive face editor page for the picked images
+     * Push the interactive face editor page for the given images
      */
-    private void pushFaceEditor(Intent data) {
-        List<Uri> pickedUris = collectPickedUris(data);
+    private void pushFaceEditor(List<Uri> pickedUris) {
         if (pickedUris.isEmpty()) {
             return;
         }
@@ -458,10 +646,9 @@ class HomeWorkflow implements Serializable {
     }
 
     /**
-     * Push the interactive style editor page for the picked images
+     * Push the interactive style editor page for the given images
      */
-    private void pushStyleEditor(Intent data) {
-        List<Uri> pickedUris = collectPickedUris(data);
+    private void pushStyleEditor(List<Uri> pickedUris) {
         if (pickedUris.isEmpty()) {
             return;
         }
@@ -473,10 +660,9 @@ class HomeWorkflow implements Serializable {
     }
 
     /**
-     * Push the interactive QR censor editor page for the picked images
+     * Push the interactive QR censor editor page for the given images
      */
-    private void pushQrCensorEditor(Intent data) {
-        List<Uri> pickedUris = collectPickedUris(data);
+    private void pushQrCensorEditor(List<Uri> pickedUris) {
         if (pickedUris.isEmpty()) {
             return;
         }
@@ -488,10 +674,9 @@ class HomeWorkflow implements Serializable {
     }
 
     /**
-     * Push the interactive portrait editor page for the picked images
+     * Push the interactive portrait editor page for the given images
      */
-    private void pushPortraitEditor(Intent data) {
-        List<Uri> pickedUris = collectPickedUris(data);
+    private void pushPortraitEditor(List<Uri> pickedUris) {
         if (pickedUris.isEmpty()) {
             return;
         }
@@ -504,10 +689,9 @@ class HomeWorkflow implements Serializable {
 
     /**
      * Push the interactive magic eraser editor page, the edit works on a
-     * single image so only the first picked uri is taken
+     * single image so only the first given uri is taken
      */
-    private void pushMagicEraserEditor(Intent data) {
-        List<Uri> pickedUris = collectPickedUris(data);
+    private void pushMagicEraserEditor(List<Uri> pickedUris) {
         if (pickedUris.isEmpty()) {
             return;
         }
@@ -518,11 +702,10 @@ class HomeWorkflow implements Serializable {
 
     /**
      * Push the interactive manual redact editor page, the edit works on a
-     * single image so only the first picked uri is taken (the magic eraser
+     * single image so only the first given uri is taken (the magic eraser
      * single-image pattern)
      */
-    private void pushRedactEditor(Intent data) {
-        List<Uri> pickedUris = collectPickedUris(data);
+    private void pushRedactEditor(List<Uri> pickedUris) {
         if (pickedUris.isEmpty()) {
             return;
         }
@@ -533,10 +716,9 @@ class HomeWorkflow implements Serializable {
 
     /**
      * Push the AI image detector page, the detection works on a single
-     * image so only the first picked uri is taken
+     * image so only the first given uri is taken
      */
-    private void pushAIDetect(Intent data) {
-        List<Uri> pickedUris = collectPickedUris(data);
+    private void pushAIDetect(List<Uri> pickedUris) {
         if (pickedUris.isEmpty()) {
             return;
         }
@@ -547,10 +729,9 @@ class HomeWorkflow implements Serializable {
 
     /**
      * Push the photo restore editor page, the deblur works on a single
-     * image so only the first picked uri is taken
+     * image so only the first given uri is taken
      */
-    private void pushPhotoRestoreEditor(Intent data) {
-        List<Uri> pickedUris = collectPickedUris(data);
+    private void pushPhotoRestoreEditor(List<Uri> pickedUris) {
         if (pickedUris.isEmpty()) {
             return;
         }
@@ -560,10 +741,9 @@ class HomeWorkflow implements Serializable {
     }
 
     /**
-     * Push the interactive lens blur editor page for the picked images
+     * Push the interactive lens blur editor page for the given images
      */
-    private void pushLensBlurEditor(Intent data) {
-        List<Uri> pickedUris = collectPickedUris(data);
+    private void pushLensBlurEditor(List<Uri> pickedUris) {
         if (pickedUris.isEmpty()) {
             return;
         }
@@ -576,11 +756,10 @@ class HomeWorkflow implements Serializable {
 
     /**
      * Push the background removal editor page, the edit works on a single
-     * image so only the first picked uri is taken (the magic eraser
+     * image so only the first given uri is taken (the magic eraser
      * single-image pattern)
      */
-    private void pushBackgroundRemovalEditor(Intent data) {
-        List<Uri> pickedUris = collectPickedUris(data);
+    private void pushBackgroundRemovalEditor(List<Uri> pickedUris) {
         if (pickedUris.isEmpty()) {
             return;
         }

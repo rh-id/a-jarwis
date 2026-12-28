@@ -159,4 +159,6 @@
     <string name="id_photo_warning_no_face">Ekkert andlit fannst — miðjaður skurður er notaður</string>
     <string name="id_photo_disclaimer">Fyrir opinberlega notkun skal alltaf athuga kröfur útgefandans um myndina</string>
     <string name="id_photo_preparing_sheet">Undirbý prentark…</string>
+    <string name="title_share_target_chooser">Veldu verkfæri fyrir %1$d mynd(ir)</string>
+    <string name="failed_to_load_shared_image">Tókst ekki að hlaða inn deildum myndum</string>
 </resources>
