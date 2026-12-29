@@ -1,4 +1,4 @@
-package m.co.rh.id.a_jarwis.app.ui.page;
+package m.co.rh.id.a_jarwis.app.ui.page.editor;
 
 import android.app.Activity;
 import android.content.ClipData;

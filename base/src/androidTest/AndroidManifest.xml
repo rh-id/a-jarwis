@@ -11,4 +11,22 @@
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
 
+    <!-- The metadata helper's unredacted require-original bridge is only
+         proven with the ACCESS_MEDIA_LOCATION runtime permission. The test
+         target is the :base test package (not the app package, whose
+         manifest declaration is not part of this test build), so the
+         permission is declared here and granted per run via UiAutomation
+         pm grant (see ImageHelperMetadataTest.beforeAnyTest). -->
+    <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
+
+    <application>
+        <!-- readable non-MediaProvider content source for the
+             granted-but-not-ensured fallback test (its bridge cannot
+             apply, the plain read still works) -->
+        <provider
+            android:name="m.co.rh.id.a_jarwis.base.provider.component.helper.MetadataFixtureProvider"
+            android:authorities="m.co.rh.id.a_jarwis.base.test.metadatafixture"
+            android:exported="false" />
+    </application>
+
 </manifest>

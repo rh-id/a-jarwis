@@ -1,0 +1,41 @@
+<!--
+    Metadata cleaner icon: a photo frame (rounded stroke rect with a
+    mountain + sun motif inside, the photo_filter frame composition) with
+    the Material Symbols "verified_user" shield + check (Apache-2.0,
+    https://fonts.google.com/icons?icon.query=verified_user, 24-grid path
+    scaled onto the 960 grid and moved to the bottom right corner) overlaid
+    on it — the privacy-cleaned photo that is verified safe to share; the
+    frame and the shield overlap un-knocked, the same-color overlay the
+    redact icon uses; styled like the other home menu icons (see
+    ic_photo_restore_black).
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="960"
+    android:viewportHeight="960"
+    android:tint="#333333"
+    android:alpha="0.6">
+  <!-- photo frame with the mountain and the sun inside -->
+  <path
+      android:strokeColor="@android:color/white"
+      android:strokeWidth="56"
+      android:strokeLineJoin="round"
+      android:pathData="M140,220 H620 V660 H140 Z"/>
+  <path
+      android:fillColor="@android:color/white"
+      android:pathData="M280,300 a40,40 0 1 0 0,80 a40,40 0 1 0 0,-80 z"/>
+  <path
+      android:strokeColor="@android:color/white"
+      android:strokeWidth="44"
+      android:strokeLineCap="round"
+      android:strokeLineJoin="round"
+      android:pathData="M210,590 L390,410 L510,550"/>
+  <!-- verified_user shield + check, moved to the bottom right -->
+  <path
+      android:fillColor="@android:color/white"
+      android:pathData="M658,470 L480,549 v119 c0,110 76,212 178,238 c102,-25 178,-128 178,-238 V549 Z"/>
+  <path
+      android:fillColor="@android:color/white"
+      android:pathData="M618,787 L539,708 L567,680 L618,731 L749,600 L777,629 Z"/>
+</vector>

@@ -31,7 +31,8 @@ public enum ShareTarget {
     PHOTO_FILTER(R.string.title_photo_filter, R.drawable.ic_photo_filter_black),
     AI_DETECT(R.string.title_ai_detect, R.drawable.ic_ai_detect_black),
     PHOTO_RESTORE(R.string.photo_restore_title, R.drawable.ic_photo_restore_black),
-    BACKGROUND_REMOVAL(R.string.title_background_removal, R.drawable.ic_background_removal_black);
+    BACKGROUND_REMOVAL(R.string.title_background_removal, R.drawable.ic_background_removal_black),
+    METADATA_CLEANER(R.string.title_metadata_cleaner, R.drawable.ic_metadata_cleaner_black);
 
     @StringRes
     private final int mTitleRes;

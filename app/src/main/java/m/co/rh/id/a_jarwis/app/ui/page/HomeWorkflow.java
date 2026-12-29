@@ -81,6 +81,10 @@ class HomeWorkflow implements Serializable {
     private static final int REQUEST_CODE_IMAGE_BACKGROUND_REMOVAL = 12;
     private static final int REQUEST_CODE_IMAGE_REDACT = 13;
     private static final int REQUEST_CODE_IMAGE_PHOTO_FILTER = 14;
+    private static final int REQUEST_CODE_IMAGE_METADATA_CLEANER = 15;
+    // the optional ACCESS_MEDIA_LOCATION request of the metadata cleaner,
+    // a runtime permission code so it never collides with the pick codes
+    private static final int REQUEST_CODE_MEDIA_LOCATION = 16;
 
     private transient INavigator mNavigator;
     private transient ProviderValue<FaceEngine> mFaceEngine;
@@ -180,6 +184,50 @@ class HomeWorkflow implements Serializable {
     public void startPhotoFilter() {
         requestWriteExternalStoragePermission(() ->
                 pickImage(REQUEST_CODE_IMAGE_PHOTO_FILTER, false), REQUEST_CODE_IMAGE_PHOTO_FILTER);
+    }
+
+    /**
+     * Start the metadata cleaner flow (issue #33): the EXIF summary and the
+     * privacy strip run on the in-box androidx ExifInterface, NO model
+     * download is needed (the photo filter precedent). The clean works on a
+     * single image, the pick is restricted to a single one. On API 29+ the
+     * OPTIONAL media location permission is requested first so the summary
+     * can read the TRUE (unredacted) GPS EXIF of other apps' media — a
+     * denial continues anyway and only degrades the location row to
+     * "unavailable" (see {@link #requestMediaLocationPermissionIfSupported}).
+     */
+    public void startMetadataCleaner() {
+        requestWriteExternalStoragePermission(this::requestMediaLocationPermissionIfSupported,
+                REQUEST_CODE_IMAGE_METADATA_CLEANER);
+    }
+
+    /**
+     * Request the optional ACCESS_MEDIA_LOCATION permission on API 29+ and
+     * continue into the image pick either way: below Q the EXIF GPS is
+     * always readable (no system redaction exists), on Q+ a grant lets the
+     * summary read the unredacted GPS while a denial only means the summary
+     * honestly reports the location as unavailable. The request outcome is
+     * handled in {@link #onPermissionResult} for BOTH outcomes, so a denial
+     * never dead-ends the flow and no second request can loop the dialog.
+     */
+    private void requestMediaLocationPermissionIfSupported() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            pickMetadataCleanerImage();
+            return;
+        }
+        Activity activity = mNavigator.getActivity();
+        if (ActivityCompat.checkSelfPermission(activity,
+                Manifest.permission.ACCESS_MEDIA_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(activity,
+                    new String[]{Manifest.permission.ACCESS_MEDIA_LOCATION},
+                    REQUEST_CODE_MEDIA_LOCATION);
+        } else {
+            pickMetadataCleanerImage();
+        }
+    }
+
+    private void pickMetadataCleanerImage() {
+        pickImage(REQUEST_CODE_IMAGE_METADATA_CLEANER, false);
     }
 
     public void startAIDetect() {
@@ -552,6 +600,11 @@ class HomeWorkflow implements Serializable {
                 // photo module
                 pushPhotoFilterEditor(uris);
                 break;
+            case METADATA_CLEANER:
+                // no model gate, the EXIF summary and the privacy strip
+                // run on the in-box androidx ExifInterface
+                pushMetadataCleaner(uris);
+                break;
             case AI_DETECT:
                 startIfAIDetectModelsAvailable(() -> pushAIDetect(uris));
                 break;
@@ -594,6 +647,16 @@ class HomeWorkflow implements Serializable {
     }
 
     public void onPermissionResult(int requestCode, boolean granted) {
+        if (requestCode == REQUEST_CODE_MEDIA_LOCATION) {
+            // the media location permission is OPTIONAL for the metadata
+            // cleaner: the pick continues on a grant AND on a denial (a
+            // denial only degrades the GPS summary to "unavailable", the
+            // API 29+ redaction is byte-indistinguishable from absence).
+            // The resolved outcome goes straight into the pick — re-arming
+            // the request here would loop the dialog on a denial
+            pickMetadataCleanerImage();
+            return;
+        }
         if (!granted) {
             return;
         }
@@ -621,6 +684,8 @@ class HomeWorkflow implements Serializable {
             startRedact();
         } else if (requestCode == REQUEST_CODE_IMAGE_PHOTO_FILTER) {
             startPhotoFilter();
+        } else if (requestCode == REQUEST_CODE_IMAGE_METADATA_CLEANER) {
+            startMetadataCleaner();
         }
     }
 
@@ -650,6 +715,8 @@ class HomeWorkflow implements Serializable {
             pushLensBlurEditor(collectPickedUris(data));
         } else if (requestCode == REQUEST_CODE_IMAGE_BACKGROUND_REMOVAL) {
             pushBackgroundRemovalEditor(collectPickedUris(data));
+        } else if (requestCode == REQUEST_CODE_IMAGE_METADATA_CLEANER) {
+            pushMetadataCleaner(collectPickedUris(data));
         }
     }
 
@@ -748,6 +815,20 @@ class HomeWorkflow implements Serializable {
         ArrayList<String> uris = new ArrayList<>();
         uris.add(pickedUris.get(0).toString());
         mNavigator.push(Routes.PHOTO_FILTER_PAGE, new UriList(uris));
+    }
+
+    /**
+     * Push the metadata cleaner page (issue #33), the summary and the
+     * privacy strip work on a single image so only the first given uri is
+     * taken (the magic eraser single-image pattern)
+     */
+    private void pushMetadataCleaner(List<Uri> pickedUris) {
+        if (pickedUris.isEmpty()) {
+            return;
+        }
+        ArrayList<String> uris = new ArrayList<>();
+        uris.add(pickedUris.get(0).toString());
+        mNavigator.push(Routes.METADATA_CLEANER_PAGE, new UriList(uris));
     }
 
     /**

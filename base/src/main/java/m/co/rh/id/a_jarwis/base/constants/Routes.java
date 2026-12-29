@@ -15,7 +15,8 @@ public class Routes {
     public static final String STYLE_EDITOR_PAGE = "/editor/styleEditor";
     public static final String PHOTO_RESTORE_EDITOR_PAGE = "/editor/photoRestore";
     public static final String PHOTO_FILTER_PAGE = "/editor/photoFilter";
-    public static final String AI_DETECT_PAGE = "/aiDetect";
+    public static final String AI_DETECT_PAGE = "/editor/aiDetect";
+    public static final String METADATA_CLEANER_PAGE = "/editor/metadataCleaner";
     public static final String MODEL_DOWNLOAD_PAGE = "/common/modelDownload";
     public static final String SHARE_CHOOSER_PAGE = "/common/shareChooser";
     public static final String SETTINGS_PAGE = "/settings";

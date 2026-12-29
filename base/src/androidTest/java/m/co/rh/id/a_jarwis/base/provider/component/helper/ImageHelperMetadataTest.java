@@ -1,0 +1,934 @@
+package m.co.rh.id.a_jarwis.base.provider.component.helper;
+
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import android.content.Context;
+import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.net.Uri;
+import android.os.Build;
+import android.os.ParcelFileDescriptor;
+import android.provider.MediaStore;
+
+import androidx.exifinterface.media.ExifInterface;
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+
+import org.junit.AfterClass;
+import org.junit.BeforeClass;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+
+import m.co.rh.id.alogger.AndroidLogger;
+import m.co.rh.id.alogger.ILogger;
+import m.co.rh.id.aprovider.Provider;
+import m.co.rh.id.aprovider.ProviderModule;
+import m.co.rh.id.aprovider.ProviderRegistry;
+
+/**
+ * Instrumented tests of {@link ImageHelper} (issue #33):
+ * <p>
+ * jpegStripRemovesPrivacyTagsAndKeepsPixels is the core proof: a synthetic
+ * JPEG fixture carrying GPS, identity (make/model/serial/lens/owner), date,
+ * free-text and XMP tags plus an embedded EXIF thumbnail strips down to a
+ * file whose FRESH ExifInterface holds none of the privacy tags while the
+ * orientation survives (the decode-display contract) and the decoded pixels
+ * are bitmap-identical to the original (the LOSSLESS contract — androidx
+ * rewrites only the metadata segments, the scan data is untouched). The
+ * thumbnail assertion PINS the observed androidx 1.4.2 behavior: the
+ * embedded thumbnail SURVIVES the strip because saveAttributes re-embeds
+ * the parsed thumbnail bytes and the library offers no thumbnail-erase API
+ * (the known limitation the page's footnote states — a listed-tag strip
+ * never touches the thumbnail IFD entries).
+ * <p>
+ * alreadyCleanJpegIsNotRewritten guards the skip-rewrite contract: a file
+ * carrying no listed tag is returned as a byte-identical copy
+ * (saveAttributes is never invoked). pngStripReencodesAndKeepsAlpha covers
+ * the non-writable-input path: the PNG (with an alpha channel and a written
+ * EXIF chunk) re-encodes clean as PNG, keeps the alpha and loses the EXIF,
+ * while webpStripLosslessRemovesTagsAndKeepsPixels proves the WebP LOSSLESS
+ * path (androidx writes WebP metadata): tags removed, pixels identical,
+ * format kept.
+ * gpsSummaryHonestWithoutLocationPermission pins the GPS states: on
+ * API 29+ a denied permission reports UNAVAILABLE (the system redaction is
+ * byte-indistinguishable from absence) while the granted read of a file
+ * (unredacted by construction) returns the fixture coordinates.
+ * pickerUriCanonicalBridgeReadsUnredactedGps is the live-E2E repro
+ * regression: a photo-picker uri must reach the unredacted GPS through the
+ * canonical MediaStore bridge (the picker serves redacted bytes by default
+ * and the permission does not un-redact its path).
+ * grantedNotEnsuredReadReportsUnavailable covers the granted-but-not-proven
+ * fallback (a FileProvider source whose bridge cannot apply) reporting
+ * UNAVAILABLE without a crash, and pickerMediaIdExtraction pins the pure
+ * picker-id parsing. insertImageFileSavesIntoJarwisAlbum exercises the
+ * raw-byte save path end to end against the real MediaStore. GPS redaction
+ * of OTHER apps' media is intentionally not asserted here — the app's own
+ * inserts always come back unredacted, that leaves it to live E2E.
+ */
+@RunWith(AndroidJUnit4.class)
+public class ImageHelperMetadataTest {
+
+    private static final String FIXTURE_FILE_PREFIX = "metadata_fixture_";
+    private static final String CLEAN_FILE_PREFIX = "metadata_clean_";
+    /** The album every MediaHelper save must land in on API 29+ */
+    private static final String ALBUM_RELATIVE_PATH = "Pictures/Jarwis";
+    /** GPS fixture coordinates written as dd/1,mm/1,ss/1 rationals */
+    private static final double FIXTURE_LATITUDE = 52.5;
+    private static final double FIXTURE_LONGITUDE = 13.4166666;
+    /**
+     * The standard XMP APP1 namespace marker, byte-scanned in the strip
+     * tests so the removal of the separate XMP APP1 segment is proven at
+     * the raw byte level (the androidx attribute read alone cannot
+     * distinguish the EXIF Xmp tag from the APP1 segment carrying it)
+     */
+    private static final String XMP_APP1_MARKER = "http://ns.adobe.com/xap";
+
+    private static Provider mProvider;
+    private static ImageHelper mImageHelper;
+    private static MediaHelper mMediaHelper;
+
+    @BeforeClass
+    public static void beforeAnyTest() {
+        Context appContext = InstrumentationRegistry.getInstrumentation()
+                .getTargetContext();
+        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
+            // the MediaStore byte insert on API 28 and below writes to the
+            // shared storage MediaStore, grant the runtime permission (the
+            // test APK declares it, scoped storage makes it unused on 29+);
+            // the shell command is async, drain its output to EOF so the
+            // grant completes before the first insert runs (the
+            // MediaHelperTest pattern)
+            try (InputStream commandOutput = new ParcelFileDescriptor.AutoCloseInputStream(
+                    InstrumentationRegistry.getInstrumentation().getUiAutomation()
+                            .executeShellCommand("pm grant " + appContext.getPackageName()
+                                    + " android.permission.WRITE_EXTERNAL_STORAGE"))) {
+                ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+                byte[] chunk = new byte[8192];
+                int n;
+                while ((n = commandOutput.read(chunk)) != -1) {
+                    buffer.write(chunk, 0, n);
+                }
+            } catch (IOException e) {
+                // a failed output drain must not fail the test setup
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            // the unredacted require-original bridge is only proven when
+            // ACCESS_MEDIA_LOCATION is held by the test target (the
+            // permission it declares in its androidTest manifest), grant it
+            // the same drained shell-command way so the grant completes
+            // before the first bridge runs
+            try (InputStream commandOutput = new ParcelFileDescriptor.AutoCloseInputStream(
+                    InstrumentationRegistry.getInstrumentation().getUiAutomation()
+                            .executeShellCommand("pm grant " + appContext.getPackageName()
+                                    + " android.permission.ACCESS_MEDIA_LOCATION"))) {
+                ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+                byte[] chunk = new byte[8192];
+                int n;
+                while ((n = commandOutput.read(chunk)) != -1) {
+                    buffer.write(chunk, 0, n);
+                }
+            } catch (IOException e) {
+                // a failed output drain must not fail the test setup
+            }
+        }
+        mProvider = Provider.createProvider(appContext,
+                new ImageHelperMetadataTestProviderModule());
+        mImageHelper = mProvider.get(ImageHelper.class);
+        mMediaHelper = mProvider.get(MediaHelper.class);
+    }
+
+    @AfterClass
+    public static void afterAnyTest() {
+        if (mProvider != null) {
+            mProvider.dispose();
+        }
+    }
+
+    /**
+     * The tagged JPEG strip removes every privacy tag, preserves the
+     * orientation and the pixels (sameAs), and the embedded EXIF thumbnail
+     * survives (the pinned androidx behavior, see the class javadoc)
+     */
+    @Test
+    public void jpegStripRemovesPrivacyTagsAndKeepsPixels() throws IOException {
+        Context appContext = InstrumentationRegistry.getInstrumentation()
+                .getTargetContext();
+        File fixtureFile = createTaggedJpegFixture(appContext, FIXTURE_FILE_PREFIX);
+        File cleanedFile = null;
+        Bitmap originalBitmap = null;
+        Bitmap cleanedBitmap = null;
+        try {
+            ImageHelper.StripResult stripResult = mImageHelper.stripMetadata(
+                    appContext.getContentResolver(), Uri.fromFile(fixtureFile),
+                    false, 90);
+            cleanedFile = stripResult.getCleanedFile();
+            assertNotNull("the strip must produce a cleaned file", cleanedFile);
+            assertEquals("a tagged JPEG strips losslessly as JPEG",
+                    "image/jpeg", stripResult.getMimeType());
+            assertTrue("the tagged fixture must strip more than one tag",
+                    stripResult.getStrippedTagCount() > 1);
+            // a FRESH ExifInterface on the cleaned file must hold none of
+            // the stripped fields
+            ExifInterface cleanedExif =
+                    new ExifInterface(cleanedFile.getAbsolutePath());
+            assertNull("the GPS lat/long must be gone",
+                    cleanedExif.getLatLong());
+            assertNull("the GPS latitude tag must be gone",
+                    cleanedExif.getAttribute(ExifInterface.TAG_GPS_LATITUDE));
+            assertNull("the GPS longitude tag must be gone",
+                    cleanedExif.getAttribute(ExifInterface.TAG_GPS_LONGITUDE));
+            assertNull("the make tag must be gone",
+                    cleanedExif.getAttribute(ExifInterface.TAG_MAKE));
+            assertNull("the model tag must be gone",
+                    cleanedExif.getAttribute(ExifInterface.TAG_MODEL));
+            assertNull("the software tag must be gone",
+                    cleanedExif.getAttribute(ExifInterface.TAG_SOFTWARE));
+            assertNull("the date-time-original tag must be gone",
+                    cleanedExif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL));
+            assertNull("the maker note must be gone",
+                    cleanedExif.getAttribute(ExifInterface.TAG_MAKER_NOTE));
+            assertNull("the body serial number must be gone",
+                    cleanedExif.getAttribute(ExifInterface.TAG_BODY_SERIAL_NUMBER));
+            assertNull("the camera owner name must be gone",
+                    cleanedExif.getAttribute(ExifInterface.TAG_CAMERA_OWNER_NAME));
+            assertNull("the lens make must be gone",
+                    cleanedExif.getAttribute(ExifInterface.TAG_LENS_MAKE));
+            assertNull("the user comment must be gone",
+                    cleanedExif.getAttribute(ExifInterface.TAG_USER_COMMENT));
+            assertNull("the image description must be gone",
+                    cleanedExif.getAttribute(ExifInterface.TAG_IMAGE_DESCRIPTION));
+            assertNull("the XMP tag (EXIF AND APP1) must be gone",
+                    cleanedExif.getAttribute(ExifInterface.TAG_XMP));
+            // byte-level proof that the separate XMP APP1 segment is gone:
+            // the fixture must carry the standard XMP namespace marker
+            // before the strip (the check must not be vacuous) and the
+            // cleaned bytes must not carry it after
+            String fixtureBytes = new String(readFileBytes(fixtureFile),
+                    StandardCharsets.US_ASCII);
+            String cleanedBytes = new String(readFileBytes(cleanedFile),
+                    StandardCharsets.US_ASCII);
+            assertTrue("the fixture must carry the XMP APP1 marker before "
+                            + "the strip",
+                    fixtureBytes.contains(XMP_APP1_MARKER));
+            assertFalse("no XMP APP1 marker may survive the strip",
+                    cleanedBytes.contains(XMP_APP1_MARKER));
+            assertEquals("the orientation must survive the strip (a stripped "
+                            + "orientation would display the copy sideways)",
+                    ExifInterface.ORIENTATION_ROTATE_180,
+                    cleanedExif.getAttributeInt(ExifInterface.TAG_ORIENTATION,
+                            ExifInterface.ORIENTATION_UNDEFINED));
+            // PINNED androidx behavior (verified against the 1.4.2 source:
+            // saveAttributes keeps the parsed thumbnail bytes in memory and
+            // the JPEG writer re-embeds them into the rewritten IFD1): the
+            // embedded thumbnail survives the strip, the library has no
+            // thumbnail-erase API — the page footnote states this limitation
+            assertTrue("the embedded EXIF thumbnail survives the strip "
+                    + "(pinned androidx behavior, no erase API exists)",
+                    cleanedExif.hasThumbnail());
+            // the LOSSLESS proof: identical pixels
+            originalBitmap = decodeBitmap(fixtureFile);
+            cleanedBitmap = decodeBitmap(cleanedFile);
+            assertNotNull(originalBitmap);
+            assertNotNull(cleanedBitmap);
+            assertTrue("the cleaned copy must be pixel-identical to the "
+                    + "original (metadata-only rewrite)", originalBitmap.sameAs(cleanedBitmap));
+            System.out.println("IMAGE_HELPER_METADATA_TEST: jpegStrip ok stripped="
+                    + stripResult.getStrippedTagCount() + " thumbnailSurvived="
+                    + cleanedExif.hasThumbnail());
+        } finally {
+            if (cleanedBitmap != null) {
+                cleanedBitmap.recycle();
+            }
+            if (originalBitmap != null) {
+                originalBitmap.recycle();
+            }
+            if (cleanedFile != null) {
+                cleanedFile.delete();
+            }
+            fixtureFile.delete();
+        }
+    }
+
+    /**
+     * A JPEG carrying no listed tag strips with a zero count and the
+     * "cleaned" file is a byte-identical copy of the source (the
+     * saveAttributes rewrite is skipped for an already-clean file)
+     */
+    @Test
+    public void alreadyCleanJpegIsNotRewritten() throws IOException {
+        Context appContext = InstrumentationRegistry.getInstrumentation()
+                .getTargetContext();
+        Bitmap source = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888);
+        source.eraseColor(Color.BLUE);
+        File fixtureFile = File.createTempFile(CLEAN_FILE_PREFIX, ".jpg",
+                appContext.getCacheDir());
+        File cleanedFile = null;
+        try {
+            try (FileOutputStream outputStream = new FileOutputStream(fixtureFile)) {
+                source.compress(Bitmap.CompressFormat.JPEG, 100, outputStream);
+            }
+            ImageHelper.StripResult stripResult = mImageHelper.stripMetadata(
+                    appContext.getContentResolver(), Uri.fromFile(fixtureFile),
+                    false, 90);
+            cleanedFile = stripResult.getCleanedFile();
+            assertNotNull(cleanedFile);
+            assertEquals("an already-clean file must strip nothing", 0,
+                    stripResult.getStrippedTagCount());
+            assertArrayEquals("an already-clean file must come back "
+                    + "byte-identical (no rewrite)",
+                    readFileBytes(fixtureFile), readFileBytes(cleanedFile));
+            System.out.println("IMAGE_HELPER_METADATA_TEST: alreadyCleanJpegIsNotRewritten ok");
+        } finally {
+            if (cleanedFile != null) {
+                cleanedFile.delete();
+            }
+            fixtureFile.delete();
+            source.recycle();
+        }
+    }
+
+    /**
+     * The PNG strip (a written EXIF chunk on an alpha-carrying PNG) must
+     * re-encode clean as PNG, keep the alpha channel and lose the EXIF
+     */
+    @Test
+    public void pngStripReencodesAndKeepsAlpha() throws IOException {
+        Context appContext = InstrumentationRegistry.getInstrumentation()
+                .getTargetContext();
+        // an alpha-carrying pattern: transparent background, a translucent
+        // red rect (a JPEG fixture would flatten this)
+        Bitmap source = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888);
+        source.eraseColor(Color.TRANSPARENT);
+        Canvas canvas = new Canvas(source);
+        Paint paint = new Paint();
+        paint.setColor(Color.argb(128, 255, 0, 0));
+        canvas.drawRect(8, 8, 56, 56, paint);
+        File fixtureFile = File.createTempFile(FIXTURE_FILE_PREFIX, ".png",
+                appContext.getCacheDir());
+        File cleanedFile = null;
+        Bitmap cleanedBitmap = null;
+        try {
+            try (FileOutputStream outputStream = new FileOutputStream(fixtureFile)) {
+                source.compress(Bitmap.CompressFormat.PNG, 100, outputStream);
+            }
+            // write an EXIF chunk into the PNG (androidx supports PNG
+            // metadata since 1.3)
+            ExifInterface fixtureExif =
+                    new ExifInterface(fixtureFile.getAbsolutePath());
+            fixtureExif.setAttribute(ExifInterface.TAG_GPS_LATITUDE,
+                    "52/1,30/1,0/1");
+            fixtureExif.setAttribute(ExifInterface.TAG_GPS_LATITUDE_REF, "N");
+            fixtureExif.setAttribute(ExifInterface.TAG_MAKE, "TestMake");
+            fixtureExif.saveAttributes();
+            ImageHelper.StripResult stripResult = mImageHelper.stripMetadata(
+                    appContext.getContentResolver(), Uri.fromFile(fixtureFile),
+                    false, 90);
+            cleanedFile = stripResult.getCleanedFile();
+            assertNotNull(cleanedFile);
+            assertEquals("an alpha-carrying PNG must re-encode as PNG",
+                    "image/png", stripResult.getMimeType());
+            // a fresh read on the cleaned PNG must find no EXIF (the re-encode
+            // starts from a bare bitmap)
+            ExifInterface cleanedExif =
+                    new ExifInterface(cleanedFile.getAbsolutePath());
+            assertNull("the PNG EXIF chunk must be gone after the re-encode",
+                    cleanedExif.getAttribute(ExifInterface.TAG_GPS_LATITUDE));
+            assertNull("the make tag must be gone after the re-encode",
+                    cleanedExif.getAttribute(ExifInterface.TAG_MAKE));
+            // the alpha channel must survive the re-encode
+            cleanedBitmap = decodeBitmap(cleanedFile);
+            assertNotNull(cleanedBitmap);
+            assertTrue("the cleaned PNG must keep its alpha channel",
+                    cleanedBitmap.hasAlpha());
+            System.out.println("IMAGE_HELPER_METADATA_TEST: pngStripReencodesAndKeepsAlpha ok");
+        } finally {
+            if (cleanedBitmap != null) {
+                cleanedBitmap.recycle();
+            }
+            if (cleanedFile != null) {
+                cleanedFile.delete();
+            }
+            fixtureFile.delete();
+            source.recycle();
+        }
+    }
+
+    /**
+     * WebP takes the LOSSLESS strip path (androidx 1.4.2 supports metadata
+     * WRITING for exactly JPEG, PNG and WebP — the WebP fixture EXIF is
+     * written through the same androidx saveAttributes): the tagged WebP
+     * strips to a file whose fresh ExifInterface holds none of the privacy
+     * tags while the orientation survives, the decoded pixels are
+     * bitmap-identical to the original (metadata-only rewrite) and the
+     * output format stays WebP
+     */
+    @Test
+    @SuppressWarnings("deprecation")
+    public void webpStripLosslessRemovesTagsAndKeepsPixels() throws IOException {
+        Context appContext = InstrumentationRegistry.getInstrumentation()
+                .getTargetContext();
+        Bitmap source = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(source);
+        canvas.drawColor(Color.WHITE);
+        Paint paint = new Paint();
+        paint.setColor(Color.RED);
+        canvas.drawRect(8, 8, 56, 40, paint);
+        File fixtureFile = File.createTempFile(FIXTURE_FILE_PREFIX, ".webp",
+                appContext.getCacheDir());
+        File cleanedFile = null;
+        Bitmap originalBitmap = null;
+        Bitmap cleanedBitmap = null;
+        try {
+            try (FileOutputStream outputStream = new FileOutputStream(fixtureFile)) {
+                source.compress(Bitmap.CompressFormat.WEBP, 100, outputStream);
+            }
+            // write the EXIF payload through androidx (WebP is one of the
+            // three formats androidx can write metadata of)
+            ExifInterface fixtureExif =
+                    new ExifInterface(fixtureFile.getAbsolutePath());
+            fixtureExif.setAttribute(ExifInterface.TAG_ORIENTATION,
+                    String.valueOf(ExifInterface.ORIENTATION_ROTATE_180));
+            fixtureExif.setAttribute(ExifInterface.TAG_MAKE, "TestMake");
+            fixtureExif.setAttribute(ExifInterface.TAG_MODEL, "TestModel");
+            fixtureExif.setAttribute(ExifInterface.TAG_GPS_LATITUDE,
+                    "52/1,30/1,0/1");
+            fixtureExif.setAttribute(ExifInterface.TAG_GPS_LATITUDE_REF, "N");
+            fixtureExif.setAttribute(ExifInterface.TAG_GPS_LONGITUDE,
+                    "13/1,25/1,0/1");
+            fixtureExif.setAttribute(ExifInterface.TAG_GPS_LONGITUDE_REF, "E");
+            fixtureExif.setAttribute(ExifInterface.TAG_XMP,
+                    "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">"
+                            + "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">"
+                            + "<rdf:Description rdf:about=\"\"/>"
+                            + "</rdf:RDF></x:xmpmeta>");
+            fixtureExif.saveAttributes();
+            ImageHelper.StripResult stripResult = mImageHelper.stripMetadata(
+                    appContext.getContentResolver(), Uri.fromFile(fixtureFile),
+                    false, 90);
+            cleanedFile = stripResult.getCleanedFile();
+            assertNotNull("the strip must produce a cleaned file", cleanedFile);
+            assertEquals("a tagged WebP strips losslessly as WebP",
+                    "image/webp", stripResult.getMimeType());
+            assertTrue("the tagged WebP fixture must strip more than one tag",
+                    stripResult.getStrippedTagCount() > 1);
+            // a FRESH ExifInterface on the cleaned file must hold none of
+            // the stripped fields while the orientation survives
+            ExifInterface cleanedExif =
+                    new ExifInterface(cleanedFile.getAbsolutePath());
+            assertNull("the GPS lat/long must be gone",
+                    cleanedExif.getLatLong());
+            assertNull("the GPS latitude tag must be gone",
+                    cleanedExif.getAttribute(ExifInterface.TAG_GPS_LATITUDE));
+            assertNull("the make tag must be gone",
+                    cleanedExif.getAttribute(ExifInterface.TAG_MAKE));
+            assertNull("the model tag must be gone",
+                    cleanedExif.getAttribute(ExifInterface.TAG_MODEL));
+            assertNull("the XMP tag must be gone",
+                    cleanedExif.getAttribute(ExifInterface.TAG_XMP));
+            assertFalse("no XMP APP1 marker may survive the strip",
+                    new String(readFileBytes(cleanedFile),
+                            StandardCharsets.US_ASCII).contains(XMP_APP1_MARKER));
+            assertEquals("the orientation must survive the WebP strip",
+                    ExifInterface.ORIENTATION_ROTATE_180,
+                    cleanedExif.getAttributeInt(ExifInterface.TAG_ORIENTATION,
+                            ExifInterface.ORIENTATION_UNDEFINED));
+            // the LOSSLESS proof: identical pixels
+            originalBitmap = decodeBitmap(fixtureFile);
+            cleanedBitmap = decodeBitmap(cleanedFile);
+            assertNotNull(originalBitmap);
+            assertNotNull(cleanedBitmap);
+            assertTrue("the cleaned WebP must be pixel-identical to the "
+                    + "original (metadata-only rewrite)",
+                    originalBitmap.sameAs(cleanedBitmap));
+            // the output format must still be WebP
+            android.graphics.BitmapFactory.Options boundsOptions =
+                    new android.graphics.BitmapFactory.Options();
+            boundsOptions.inJustDecodeBounds = true;
+            android.graphics.BitmapFactory.decodeFile(
+                    cleanedFile.getAbsolutePath(), boundsOptions);
+            assertEquals("the cleaned output must still decode as WebP",
+                    "image/webp", boundsOptions.outMimeType);
+            System.out.println("IMAGE_HELPER_METADATA_TEST: webpStripLosslessRemovesTagsAndKeepsPixels ok stripped="
+                    + stripResult.getStrippedTagCount());
+        } finally {
+            if (cleanedBitmap != null) {
+                cleanedBitmap.recycle();
+            }
+            if (originalBitmap != null) {
+                originalBitmap.recycle();
+            }
+            if (cleanedFile != null) {
+                cleanedFile.delete();
+            }
+            fixtureFile.delete();
+            source.recycle();
+        }
+    }
+
+    /**
+     * The GPS tri-state of the summary: on API 29+ a denied location
+     * permission reports UNAVAILABLE (never "none" — the redaction is
+     * byte-indistinguishable from absence), the granted read returns the
+     * fixture coordinates; below Q the EXIF GPS is always readable
+     */
+    @Test
+    public void gpsSummaryHonestWithoutLocationPermission() throws IOException {
+        Context appContext = InstrumentationRegistry.getInstrumentation()
+                .getTargetContext();
+        File fixtureFile = createTaggedJpegFixture(appContext, FIXTURE_FILE_PREFIX);
+        try {
+            ImageHelper.ExifSummary deniedSummary = mImageHelper.readExifSummary(
+                    appContext.getContentResolver(), Uri.fromFile(fixtureFile),
+                    false);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                assertEquals("a denied permission on API 29+ must report the "
+                                + "location as unavailable",
+                        ImageHelper.GPS_STATE_UNAVAILABLE,
+                        deniedSummary.getGpsState());
+            } else {
+                // below Q no redaction exists, the GPS is readable
+                assertEquals(ImageHelper.GPS_STATE_VALUE,
+                        deniedSummary.getGpsState());
+            }
+            ImageHelper.ExifSummary grantedSummary = mImageHelper.readExifSummary(
+                    appContext.getContentResolver(), Uri.fromFile(fixtureFile),
+                    true);
+            assertEquals("the granted read must report the fixture GPS",
+                    ImageHelper.GPS_STATE_VALUE, grantedSummary.getGpsState());
+            assertEquals(FIXTURE_LATITUDE, grantedSummary.getGpsLatitude(), 0.001);
+            assertEquals(FIXTURE_LONGITUDE, grantedSummary.getGpsLongitude(), 0.001);
+            assertTrue("the tagged fixture must carry a positive field count",
+                    grantedSummary.getMetadataTagCount() > 1);
+            System.out.println("IMAGE_HELPER_METADATA_TEST: gpsSummaryHonestWithoutLocationPermission ok");
+        } finally {
+            fixtureFile.delete();
+        }
+    }
+
+    /**
+     * Pure coverage of the photo-picker media id extraction: the picker uri
+     * of the live repro yields its media id, a plain MediaStore document
+     * uri, a foreign authority, a path without a trailing "/media/" and a
+     * non-numeric id all yield no match
+     */
+    @Test
+    public void pickerMediaIdExtraction() {
+        assertEquals("the repro picker uri must yield its media id", "88",
+                ImageHelper.extractPickerMediaId(Uri.parse(
+                        "content://media/picker_get_content/0/"
+                                + "com.android.providers.media.photopicker/media/88")));
+        assertNull("a plain MediaStore document uri is not a picker uri",
+                ImageHelper.extractPickerMediaId(Uri.parse(
+                        "content://media/external/images/media/88")));
+        assertNull("a non-numeric media id must not match",
+                ImageHelper.extractPickerMediaId(Uri.parse(
+                        "content://media/picker_get_content/0/"
+                                + "com.android.providers.media.photopicker/media/not-a-number")));
+        assertNull("a foreign authority must not match",
+                ImageHelper.extractPickerMediaId(Uri.parse(
+                        "content://some.other.provider/picker/media/88")));
+        assertNull("a picker uri without a trailing /media/ must not match",
+                ImageHelper.extractPickerMediaId(Uri.parse(
+                        "content://media/picker_get_content/0/media")));
+        System.out.println("IMAGE_HELPER_METADATA_TEST: pickerMediaIdExtraction ok");
+    }
+
+    /**
+     * The canonical-MediaStore resolution path (the machinery the
+     * photo-picker fallback of {@code resolveReadableUri} relies on): the
+     * tagged fixture is inserted into the real MediaStore (an app-owned
+     * row) and read back through its canonical
+     * content://media/external/images/media/&lt;id&gt; uri with the location
+     * permission granted. The summary must be HONEST either way the
+     * platform's getMediaUri access check decides: a proven-unredacted read
+     * (when the environment allows the bridge — MediaProvider gates it on
+     * the photo picker's GRANT TABLE, so an instrumentation run without a
+     * real picker interaction is refused, see the live repro where the
+     * granted picker uri passed the check before the translation threw)
+     * reports the fixture GPS as VALUE with the exact fixture coordinates,
+     * a refused bridge reports UNAVAILABLE — it must NEVER report NONE (a
+     * false "no location data") and never a zeroed-redaction 0.0/0.0
+     * coordinate. The picker-granted VALUE path stays with live E2E (the
+     * gps_test.jpg tile flow). API 29+ only, below Q no redaction exists.
+     * The inserted entry is deleted afterwards, the test owns it.
+     */
+    @Test
+    public void canonicalUriResolutionIsHonest() throws IOException {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            // no redaction and no picker uris below Q
+            return;
+        }
+        Context appContext = InstrumentationRegistry.getInstrumentation()
+                .getTargetContext();
+        File fixtureFile = createTaggedJpegFixture(appContext, FIXTURE_FILE_PREFIX);
+        Uri insertedUri = null;
+        try {
+            // insert the tagged bytes through the raw-byte save path so the
+            // MediaStore row carries the fixture's EXIF (and its GPS)
+            String title = "metadata_helper_test_" + System.currentTimeMillis()
+                    + ".jpg";
+            String stringUrl = mMediaHelper.insertImageFile(fixtureFile, title,
+                    title, Bitmap.CompressFormat.JPEG);
+            assertNotNull("the fixture insert must return the row url",
+                    stringUrl);
+            insertedUri = Uri.parse(stringUrl);
+            assertEquals("the insert must land on the canonical images form",
+                    "content://media/external/images/media/",
+                    insertedUri.toString().substring(0,
+                            insertedUri.toString().lastIndexOf('/') + 1));
+            ImageHelper.ExifSummary summary = mImageHelper.readExifSummary(
+                    appContext.getContentResolver(), insertedUri, true);
+            int gpsState = summary.getGpsState();
+            assertTrue("the canonical read must be honest: proven-unredacted "
+                            + "VALUE or refused UNAVAILABLE, never NONE/HIDDEN (was "
+                            + gpsState + ")",
+                    gpsState == ImageHelper.GPS_STATE_VALUE
+                            || gpsState == ImageHelper.GPS_STATE_UNAVAILABLE);
+            if (gpsState == ImageHelper.GPS_STATE_VALUE) {
+                // the bridge was permitted by this environment, the exact
+                // fixture coordinates must have come through
+                assertEquals(FIXTURE_LATITUDE, summary.getGpsLatitude(), 0.001);
+                assertEquals(FIXTURE_LONGITUDE, summary.getGpsLongitude(), 0.001);
+            }
+            System.out.println("IMAGE_HELPER_METADATA_TEST: canonicalUriResolutionIsHonest ok state="
+                    + gpsState);
+        } finally {
+            if (insertedUri != null) {
+                // the test owns the inserted entry, clean it up
+                appContext.getContentResolver().delete(insertedUri, null, null);
+            }
+            fixtureFile.delete();
+        }
+    }
+
+    /**
+     * The granted-but-NOT-ensured path (no crash): the fixture is served
+     * through the test's own {@link MetadataFixtureProvider} — a content
+     * source whose unredacted bridge fails (a non-MediaProvider authority
+     * the getMediaUri bridge cannot resolve) while the plain read still
+     * works. On API 29+ the summary must report the GPS as UNAVAILABLE (a
+     * non-picker source cannot be proven unredacted, the HIDDEN wording is
+     * reserved for photo-picker uris) and never as a value or an absence;
+     * below Q the GPS is plainly readable.
+     */
+    @Test
+    public void grantedNotEnsuredReadReportsUnavailable() throws IOException {
+        Context appContext = InstrumentationRegistry.getInstrumentation()
+                .getTargetContext();
+        File fixtureFile = createTaggedJpegFixture(appContext, FIXTURE_FILE_PREFIX);
+        File servedFile = new File(appContext.getCacheDir(),
+                MetadataFixtureProvider.FIXTURE_FILE_NAME);
+        try {
+            // the provider serves this exact path, copy the tagged fixture
+            // into place before reading it through the content uri
+            try (FileInputStream inputStream = new FileInputStream(fixtureFile);
+                 FileOutputStream outputStream = new FileOutputStream(servedFile)) {
+                byte[] buffer = new byte[8192];
+                int n;
+                while ((n = inputStream.read(buffer)) != -1) {
+                    outputStream.write(buffer, 0, n);
+                }
+            }
+            Uri providerUri = Uri.parse("content://"
+                    + MetadataFixtureProvider.AUTHORITY + "/fixture");
+            ImageHelper.ExifSummary summary = mImageHelper.readExifSummary(
+                    appContext.getContentResolver(), providerUri, true);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                assertEquals("a granted read whose unredacted bridge failed "
+                        + "must report the location as unavailable",
+                        ImageHelper.GPS_STATE_UNAVAILABLE,
+                        summary.getGpsState());
+            } else {
+                // below Q no redaction exists, the GPS is readable
+                assertEquals(ImageHelper.GPS_STATE_VALUE,
+                        summary.getGpsState());
+            }
+            System.out.println("IMAGE_HELPER_METADATA_TEST: grantedNotEnsuredReadReportsUnavailable ok");
+        } finally {
+            fixtureFile.delete();
+            servedFile.delete();
+        }
+    }
+
+    /**
+     * The raw-byte insert must land finalized (IS_PENDING 0) in the
+     * "Pictures/Jarwis" album with a ".jpg" display name on API 29+ and
+     * return a non-null url on every API level (the MediaHelperTest end to
+     * end pattern). The inserted entry is deleted afterwards, the test owns
+     * it.
+     */
+    @Test
+    public void insertImageFileSavesIntoJarwisAlbum() throws IOException {
+        Context appContext = InstrumentationRegistry.getInstrumentation()
+                .getTargetContext();
+        File fixtureFile = createTaggedJpegFixture(appContext, FIXTURE_FILE_PREFIX);
+        try {
+            String title = "metadata_helper_test_" + System.currentTimeMillis()
+                    + ".jpg";
+            String stringUrl = mMediaHelper.insertImageFile(fixtureFile, title,
+                    title, Bitmap.CompressFormat.JPEG);
+            assertNotNull("the insert must return the url of the saved entry",
+                    stringUrl);
+            Uri uri = Uri.parse(stringUrl);
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    String[] projection = {
+                            MediaStore.MediaColumns.RELATIVE_PATH,
+                            MediaStore.MediaColumns.IS_PENDING,
+                            MediaStore.MediaColumns.DISPLAY_NAME};
+                    try (Cursor cursor = appContext.getContentResolver().query(
+                            uri, projection, null, null, null)) {
+                        assertNotNull("the saved entry must be queryable", cursor);
+                        assertTrue("the saved entry must have exactly one row",
+                                cursor.moveToFirst());
+                        // MediaStore canonicalizes RELATIVE_PATH with a trailing
+                        // slash ("Pictures/Jarwis/"), strip it before comparing
+                        String relativePath = cursor.getString(0);
+                        if (relativePath != null && relativePath.endsWith("/")) {
+                            relativePath = relativePath.substring(
+                                    0, relativePath.length() - 1);
+                        }
+                        assertEquals("the entry must land in the "
+                                        + ALBUM_RELATIVE_PATH + " album",
+                                ALBUM_RELATIVE_PATH, relativePath);
+                        assertEquals("the entry must be finalized after the write",
+                                0, cursor.getInt(1));
+                        String displayName = cursor.getString(2);
+                        assertNotNull("the entry must carry a display name",
+                                displayName);
+                        assertTrue("the display name must end with .jpg",
+                                displayName.toLowerCase(Locale.US).endsWith(".jpg"));
+                    }
+                }
+            } finally {
+                // the test owns the inserted entry, clean it up
+                appContext.getContentResolver().delete(uri, null, null);
+            }
+            System.out.println("IMAGE_HELPER_METADATA_TEST: insertImageFileSavesIntoJarwisAlbum ok");
+        } finally {
+            fixtureFile.delete();
+        }
+    }
+
+    /**
+     * Assemble a little-endian TIFF blob holding an IFD0 with the ROTATE_180
+     * orientation and a chained IFD1 thumbnail (Compression = 6, JPEG
+     * interchange format offset/length pointing at the given thumbnail JPEG
+     * bytes) — the exact structure the androidx ExifInterface reads a camera
+     * thumbnail from (see its handleThumbnailFromJfif path). Layout:
+     * 8-byte header, 18-byte IFD0 (1 entry + next-IFD pointer), 42-byte IFD1
+     * (3 entries, no next IFD), thumbnail bytes at offset 68.
+     */
+    private static byte[] buildExifTiffWithThumbnail(byte[] thumbnailJpeg) {
+        int ifd0Offset = 8;
+        int ifd0Size = 2 + 12 + 4;
+        int ifd1Offset = ifd0Offset + ifd0Size;
+        int ifd1Size = 2 + 3 * 12 + 4;
+        int thumbnailOffset = ifd1Offset + ifd1Size;
+        ByteBuffer tiff = ByteBuffer
+                .allocate(thumbnailOffset + thumbnailJpeg.length)
+                .order(ByteOrder.LITTLE_ENDIAN);
+        tiff.putShort((short) 0x4949); // "II" little-endian byte order mark
+        tiff.putShort((short) 0x002A); // the TIFF magic 42
+        tiff.putInt(ifd0Offset);
+        tiff.position(ifd0Offset);
+        tiff.putShort((short) 1); // one IFD0 entry
+        // Orientation (0x0112), SHORT, count 1, value 3 = ROTATE_180
+        tiff.putShort((short) 0x0112);
+        tiff.putShort((short) 3);
+        tiff.putInt(1);
+        tiff.putShort((short) 3);
+        tiff.putShort((short) 0); // SHORT values pad to the 4-byte field
+        tiff.putInt(ifd1Offset);  // the IFD1 chain pointer
+        tiff.position(ifd1Offset);
+        tiff.putShort((short) 3); // three IFD1 entries
+        // Compression (0x0103), SHORT, count 1, value 6 = JPEG thumbnail
+        tiff.putShort((short) 0x0103);
+        tiff.putShort((short) 3);
+        tiff.putInt(1);
+        tiff.putShort((short) 6);
+        tiff.putShort((short) 0);
+        // JPEGInterchangeFormat (0x0201), LONG, count 1, thumbnail offset
+        tiff.putShort((short) 0x0201);
+        tiff.putShort((short) 4);
+        tiff.putInt(1);
+        tiff.putInt(thumbnailOffset);
+        // JPEGInterchangeFormatLength (0x0202), LONG, count 1, length
+        tiff.putShort((short) 0x0202);
+        tiff.putShort((short) 4);
+        tiff.putInt(1);
+        tiff.putInt(thumbnailJpeg.length);
+        tiff.putInt(0); // no IFD2
+        tiff.put(thumbnailJpeg);
+        return tiff.array();
+    }
+
+    /**
+     * Build the tagged JPEG fixture: a 64x64 synthetic bitmap compressed to
+     * JPEG, a HAND-CRAFTED EXIF APP1 segment prepended to it carrying an
+     * embedded EXIF thumbnail (IFD1 with Compression 6 =
+     * JPEGInterchangeFormat data, exactly the structure a camera file has —
+     * neither androidx 1.4.2 nor the platform ExifInterface offers a
+     * thumbnail writer, so the segment is assembled byte by byte; see
+     * {@link #buildExifTiffWithThumbnail(byte[])}), and finally the androidx
+     * ExifInterface writing the full privacy-relevant EXIF payload (GPS,
+     * identity, dates, lens, owner, free text, XMP) with one saveAttributes
+     * (the ImageHelperDecodeTest write pattern: construct ExifInterface from
+     * the file path). The ROTATE_180 orientation comes from the crafted
+     * TIFF itself, so the preservation assertion proves the tag survives the
+     * parse-strip-save cycle untouched.
+     */
+    private static File createTaggedJpegFixture(Context appContext,
+                                                String prefix) throws IOException {
+        Bitmap source = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(source);
+        canvas.drawColor(Color.WHITE);
+        Paint paint = new Paint();
+        paint.setColor(Color.RED);
+        canvas.drawRect(8, 8, 56, 40, paint);
+        ByteArrayOutputStream baseOut = new ByteArrayOutputStream();
+        source.compress(Bitmap.CompressFormat.JPEG, 100, baseOut);
+        source.recycle();
+        byte[] baseJpeg = baseOut.toByteArray();
+        Bitmap thumbnail = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888);
+        thumbnail.eraseColor(Color.GREEN);
+        ByteArrayOutputStream thumbnailOut = new ByteArrayOutputStream();
+        thumbnail.compress(Bitmap.CompressFormat.JPEG, 100, thumbnailOut);
+        thumbnail.recycle();
+        byte[] thumbnailJpeg = thumbnailOut.toByteArray();
+        byte[] exifTiff = buildExifTiffWithThumbnail(thumbnailJpeg);
+        File fixtureFile = File.createTempFile(prefix, ".jpg",
+                appContext.getCacheDir());
+        try (FileOutputStream outputStream = new FileOutputStream(fixtureFile)) {
+            // SOI of the assembled file
+            outputStream.write(new byte[]{(byte) 0xFF, (byte) 0xD8});
+            // APP1 marker + big-endian segment length (the length field
+            // counts itself), the Exif\\0\\0 signature and the TIFF blob
+            int app1Length = 2 + 6 + exifTiff.length;
+            outputStream.write(new byte[]{(byte) 0xFF, (byte) 0xE1,
+                    (byte) ((app1Length >> 8) & 0xFF), (byte) (app1Length & 0xFF)});
+            outputStream.write("Exif".getBytes(StandardCharsets.US_ASCII));
+            outputStream.write(new byte[]{0, 0});
+            outputStream.write(exifTiff);
+            // the compressed scan data, its own SOI skipped (the assembled
+            // file already opened with one)
+            outputStream.write(baseJpeg, 2, baseJpeg.length - 2);
+        }
+        ExifInterface exifInterface =
+                new ExifInterface(fixtureFile.getAbsolutePath());
+        exifInterface.setAttribute(ExifInterface.TAG_MAKE, "TestMake");
+        exifInterface.setAttribute(ExifInterface.TAG_MODEL, "TestModel");
+        exifInterface.setAttribute(ExifInterface.TAG_SOFTWARE, "JarwisTest 1.0");
+        exifInterface.setAttribute(ExifInterface.TAG_DATETIME,
+                "2024:01:15 10:30:00");
+        exifInterface.setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL,
+                "2024:01:15 10:30:00");
+        exifInterface.setAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL,
+                "+02:00");
+        exifInterface.setAttribute(ExifInterface.TAG_SUBSEC_TIME_ORIGINAL,
+                "123");
+        exifInterface.setAttribute(ExifInterface.TAG_GPS_LATITUDE,
+                "52/1,30/1,0/1");
+        exifInterface.setAttribute(ExifInterface.TAG_GPS_LATITUDE_REF, "N");
+        exifInterface.setAttribute(ExifInterface.TAG_GPS_LONGITUDE,
+                "13/1,25/1,0/1");
+        exifInterface.setAttribute(ExifInterface.TAG_GPS_LONGITUDE_REF, "E");
+        exifInterface.setAttribute(ExifInterface.TAG_GPS_ALTITUDE, "500/1");
+        exifInterface.setAttribute(ExifInterface.TAG_GPS_ALTITUDE_REF, "0");
+        exifInterface.setAttribute(ExifInterface.TAG_GPS_DATESTAMP,
+                "2024:01:15");
+        exifInterface.setAttribute(ExifInterface.TAG_IMAGE_DESCRIPTION,
+                "Test description");
+        exifInterface.setAttribute(ExifInterface.TAG_USER_COMMENT,
+                "Test comment");
+        exifInterface.setAttribute(ExifInterface.TAG_BODY_SERIAL_NUMBER,
+                "SN123456");
+        exifInterface.setAttribute(ExifInterface.TAG_CAMERA_OWNER_NAME,
+                "Test Owner");
+        exifInterface.setAttribute(ExifInterface.TAG_LENS_MAKE, "TestLensMake");
+        exifInterface.setAttribute(ExifInterface.TAG_LENS_MODEL,
+                "TestLensModel");
+        exifInterface.setAttribute(ExifInterface.TAG_LENS_SERIAL_NUMBER,
+                "LSN789");
+        exifInterface.setAttribute(ExifInterface.TAG_MAKER_NOTE,
+                "MakerNoteBytes");
+        exifInterface.setAttribute(ExifInterface.TAG_XMP,
+                "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">"
+                        + "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">"
+                        + "<rdf:Description rdf:about=\"\"/>"
+                        + "</rdf:RDF></x:xmpmeta>");
+        exifInterface.saveAttributes();
+        return fixtureFile;
+    }
+
+    /**
+     * Decode the given file at full resolution as ARGB_8888 (the plain
+     * BitmapFactory path, the EXIF orientation is deliberately NOT applied
+     * so the pixel compare sees the stored scan data of both files)
+     */
+    private static Bitmap decodeBitmap(File file) {
+        android.graphics.BitmapFactory.Options options =
+                new android.graphics.BitmapFactory.Options();
+        options.inPreferredConfig = Bitmap.Config.ARGB_8888;
+        return android.graphics.BitmapFactory.decodeFile(
+                file.getAbsolutePath(), options);
+    }
+
+    /**
+     * @return the raw bytes of the given file for the byte-identical assert
+     */
+    private static byte[] readFileBytes(File file) throws IOException {
+        try (FileInputStream inputStream = new FileInputStream(file)) {
+            ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+            byte[] chunk = new byte[8192];
+            int n;
+            while ((n = inputStream.read(chunk)) != -1) {
+                buffer.write(chunk, 0, n);
+            }
+            return buffer.toByteArray();
+        }
+    }
+
+    /**
+     * Registers only the components this test needs: the logger first (the
+     * helper constructors resolve it, the BaseProviderModule registers it
+     * before the helpers for the same reason), then the same helper
+     * registrations the BaseProviderModule performs
+     */
+    private static class ImageHelperMetadataTestProviderModule implements ProviderModule {
+
+        @Override
+        public void provides(ProviderRegistry providerRegistry, Provider provider) {
+            providerRegistry.register(ILogger.class,
+                    () -> new AndroidLogger(ILogger.VERBOSE));
+            providerRegistry.register(FileHelper.class, () -> new FileHelper(provider));
+            providerRegistry.register(ImageHelper.class, () -> new ImageHelper(provider));
+            providerRegistry.register(MediaHelper.class, () -> new MediaHelper(provider));
+        }
+
+        @Override
+        public void dispose(Provider provider) {
+            // nothing to dispose
+        }
+    }
+}

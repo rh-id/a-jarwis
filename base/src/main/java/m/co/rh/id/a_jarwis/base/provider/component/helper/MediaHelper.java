@@ -10,6 +10,9 @@ import android.net.Uri;
 import android.os.Build;
 import android.provider.MediaStore;
 
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.Locale;
 
@@ -102,8 +105,7 @@ public class MediaHelper {
         values.put(MediaStore.Images.Media.TITLE, title);
         values.put(MediaStore.Images.Media.DISPLAY_NAME, title);
         values.put(MediaStore.Images.Media.DESCRIPTION, description);
-        values.put(MediaStore.Images.Media.MIME_TYPE,
-                format == Bitmap.CompressFormat.PNG ? "image/png" : "image/jpeg");
+        values.put(MediaStore.Images.Media.MIME_TYPE, mimeForFormat(format));
         // Add the date meta data to ensure the image is added at the front of the gallery
         values.put(MediaStore.Images.Media.DATE_ADDED, currentMillis / 1000);
         values.put(MediaStore.Images.Media.DATE_TAKEN, currentMillis);
@@ -159,13 +161,129 @@ public class MediaHelper {
     }
 
     /**
+     * Insert the bytes of the given image file into the media store gallery
+     * as a RAW byte copy — no bitmap decode and no recompression happens,
+     * the stored pixels (and any surviving metadata) are exactly the file's
+     * bytes. This is the save path of the metadata cleaner's LOSSLESS
+     * cleaned JPEG/WebP (issue #33) and it also stores the re-encoded
+     * cleaned outputs without a pointless decode + recompress round trip.
+     * <p>
+     * The insert follows the SAME album, pending-flag and legacy flow as
+     * {@link #insertImage(Bitmap, String, String, Bitmap.CompressFormat, int)}:
+     * on Android 10 (API 29) and above the entry lands in the
+     * "Pictures/Jarwis" album with {@link MediaStore.MediaColumns#IS_PENDING}
+     * set and the pending flag is cleared after the bytes have been written,
+     * on API 28 and below the legacy gallery insert runs. The compress
+     * format is only consulted for the entry MIME type and the title
+     * extension normalization — the file content is never re-encoded.
+     *
+     * @param imageFile   image file to store, the file is only read (never
+     *                    moved or deleted, the caller owns its lifetime)
+     * @param title       title of the image entry, normalized by
+     *                    {@link #ensureImageExtension(String, Bitmap.CompressFormat)}
+     *                    so the entry always carries a file extension
+     *                    matching the given compress format
+     * @param description description of the image entry
+     * @param format      compress format the stored bytes correspond to,
+     *                    e.g. {@link Bitmap.CompressFormat#JPEG},
+     *                    {@link Bitmap.CompressFormat#PNG} or the classic
+     *                    {@link Bitmap.CompressFormat#WEBP}
+     * @return url string to the inserted image or null when failed
+     */
+    public String insertImageFile(File imageFile,
+                                  String title,
+                                  String description,
+                                  Bitmap.CompressFormat format) {
+        // gallery entries must carry a file extension, normalize the title
+        // once so TITLE and DISPLAY_NAME both receive it (the DESCRIPTION
+        // parameter stays as passed in)
+        title = ensureImageExtension(title, format);
+        ContentResolver cr = mAppContext.getContentResolver();
+        long currentMillis = System.currentTimeMillis();
+        ContentValues values = new ContentValues();
+        values.put(MediaStore.Images.Media.TITLE, title);
+        values.put(MediaStore.Images.Media.DISPLAY_NAME, title);
+        values.put(MediaStore.Images.Media.DESCRIPTION, description);
+        values.put(MediaStore.Images.Media.MIME_TYPE, mimeForFormat(format));
+        // Add the date meta data to ensure the image is added at the front of the gallery
+        values.put(MediaStore.Images.Media.DATE_ADDED, currentMillis / 1000);
+        values.put(MediaStore.Images.Media.DATE_TAKEN, currentMillis);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            // API 29+: save into the app album and keep the entry pending
+            // until the image bytes have been fully written
+            values.put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/Jarwis");
+            values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+        }
+
+        Uri url = null;
+        String stringUrl = null;    /* value to be returned */
+
+        try (InputStream imageIn = new FileInputStream(imageFile)) {
+            url = cr.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+
+            OutputStream imageOut = cr.openOutputStream(url);
+            try {
+                byte[] buffer = new byte[8192];
+                int read;
+                while ((read = imageIn.read(buffer)) != -1) {
+                    imageOut.write(buffer, 0, read);
+                }
+            } finally {
+                imageOut.close();
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                // finalize the pending entry after the write succeeded, a
+                // fresh ContentValues is used so the insert values are
+                // never reused or mutated; a failure here falls into the
+                // catch below which deletes the owned pending row
+                ContentValues finalizeValues = new ContentValues();
+                finalizeValues.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                cr.update(url, finalizeValues, null, null);
+            }
+
+            insertThumbnail(cr, url);
+        } catch (Exception e) {
+            if (url != null) {
+                cr.delete(url, null, null);
+                url = null;
+            }
+            mLogger.e(TAG, e.getMessage(), e);
+        }
+
+        if (url != null) {
+            stringUrl = url.toString();
+        }
+
+        return stringUrl;
+    }
+
+    /**
+     * @return the entry MIME type the given compress format corresponds to
+     * (only consulted for the gallery row, never for re-encoding), the
+     * classic {@link Bitmap.CompressFormat#WEBP} constant maps to
+     * "image/webp" — the API 30 WEBP_LOSSY/WEBP_LOSSLESS constants are
+     * deliberately NOT referenced (their lazy field resolution would crash
+     * below API 30)
+     */
+    private static String mimeForFormat(Bitmap.CompressFormat format) {
+        if (format == Bitmap.CompressFormat.PNG) {
+            return "image/png";
+        }
+        if (format == Bitmap.CompressFormat.WEBP) {
+            return "image/webp";
+        }
+        return "image/jpeg";
+    }
+
+    /**
      * Ensures the given title ends with a file extension matching the given
      * compress format, so gallery entries always carry one.
      * <p>
      * Contract:
      * - null or empty title is returned unchanged (ContentValues accepts null today; do not NPE)
-     * - a title already ending with ".jpg", ".jpeg" or ".png" (case-insensitive, incl. mixed case) is returned unchanged
-     * - otherwise the extension derived from the format is appended (".png" for {@link Bitmap.CompressFormat#PNG}, ".jpg" otherwise)
+     * - a title already ending with ".jpg", ".jpeg", ".png" or ".webp" (case-insensitive, incl. mixed case) is returned unchanged
+     * - otherwise the extension derived from the format is appended (".png" for {@link Bitmap.CompressFormat#PNG}, ".webp" for {@link Bitmap.CompressFormat#WEBP}, ".jpg" otherwise)
      * - an unrelated trailing extension (e.g. ".txt") is kept and the format extension is appended after it
      * - an extension mismatching the format (e.g. ".PNG" with JPEG) is intentionally left as-is
      */
@@ -177,14 +295,22 @@ public class MediaHelper {
         }
         String lowerTitle = title.toLowerCase(Locale.US);
         if (lowerTitle.endsWith(".jpg") || lowerTitle.endsWith(".jpeg")
-                || lowerTitle.endsWith(".png")) {
+                || lowerTitle.endsWith(".png") || lowerTitle.endsWith(".webp")) {
             // already carries an image extension in any case, keep it as-is
             // even when it mismatches the compress format
             return title;
         }
         // no image extension (an unrelated one like ".txt" is kept), append
         // the extension the stored compress format corresponds to
-        return title + (format == Bitmap.CompressFormat.PNG ? ".png" : ".jpg");
+        String extension;
+        if (format == Bitmap.CompressFormat.PNG) {
+            extension = ".png";
+        } else if (format == Bitmap.CompressFormat.WEBP) {
+            extension = ".webp";
+        } else {
+            extension = ".jpg";
+        }
+        return title + extension;
     }
 
     /**
