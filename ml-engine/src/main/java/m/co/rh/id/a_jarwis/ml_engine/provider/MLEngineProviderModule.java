@@ -11,8 +11,9 @@ import m.co.rh.id.a_jarwis.ml_engine.provider.component.ModelDownloadStopReasonL
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.ModelStorageManager;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.ModelUsageStore;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.PersonSegEngine;
-import m.co.rh.id.a_jarwis.ml_engine.provider.component.QREngine;
+import m.co.rh.id.a_jarwis.ml_engine.provider.component.PhotoFiltersEngine;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.PhotoRestoreEngine;
+import m.co.rh.id.a_jarwis.ml_engine.provider.component.QREngine;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.STEngine;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.SubjectSegEngine;
 import m.co.rh.id.a_jarwis.ml_engine.provider.notifier.ModelChangeNotifier;
@@ -41,6 +42,8 @@ public class MLEngineProviderModule implements ProviderModule {
                 () -> new AIDetectEngine(provider));
         providerRegistry.registerLazy(PhotoRestoreEngine.class,
                 () -> new PhotoRestoreEngine(provider));
+        providerRegistry.registerLazy(PhotoFiltersEngine.class,
+                () -> new PhotoFiltersEngine(provider));
         providerRegistry.registerLazy(ModelDownloader.class,
                 () -> new ModelDownloader(provider));
         providerRegistry.registerLazy(ModelDownloadStopReasonLogger.class,

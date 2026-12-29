@@ -1,5 +1,8 @@
 # Conventions
 
+## Serena memories are version-controlled here
+- `.serena/` (project.yml + memories/**) IS tracked and committed in a-jarwis — include memory updates in the feature commit that produced them (precedent: dc23be6 and earlier feature commits each updated .serena/memories). Never add `.serena/` to the root `.gitignore`; the inner `.serena/.gitignore` (Serena-managed) already handles what must stay untracked
+
 ## Naming / style
 - Instance fields prefixed `m` (mLogger, mProvider, mFaceEngine); `private static final String TAG = "<ClassName>"` in every class that logs
 - Private constructor + static util methods for helpers; `Routes`-style constant holders use private ctor

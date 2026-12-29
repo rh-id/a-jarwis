@@ -91,6 +91,41 @@ This is AI utility app for Android device, it basically uses AI model directly o
         (per-image <code>BlurConfig</code>)</li>
 </ul>
 
+### Photo Filters
+<ul>
+    <li>A standalone home feature with its own tile and a dedicated single-image editor:
+        27 whole-image filters powered entirely by the in-box OpenCV modules — 26 effects
+        plus an Original passthrough tile, no AI model download needed, everything works
+        fully offline</li>
+    <li>The photo-module five: Sketch (pencil sketch), Cartoon (stylization), Smooth
+        (edge-preserving filter), Enhance (detail enhancement) and Denoise (non-local means
+        colored denoising)</li>
+    <li>Beauty and tone looks: Beauty (bilateral softening), Punch (CLAHE on the LAB
+        lightness), Glow (Gaussian bloom), Comic (bilateral colors with adaptive-threshold
+        ink edges) and Vintage (warm film curve over a mildly desaturated copy)</li>
+    <li>A LUT family built on per-channel tables: Noir (S-curve black and white), Sepia,
+        Posterize, Solarize, Auto (gray-world white balance + auto gamma) and Sharpen
+        (unsharp mask)</li>
+    <li>Fun effects: Pixel Art, Thermal (false color palettes), VHS (chroma shift, scanlines
+        and grain), Anaglyph 3D (red/cyan channel shift), Dither (ordered Bayer dithering,
+        halftone screen at the high strengths), Fisheye (barrel remap), Kaleido (mirrored
+        wedge remap), Motion blur and Tilt-shift (sharp band with blurred ramps)</li>
+    <li>HDR Tone applies a single-image ACES filmic tone curve, the exposure moves with the
+        strength</li>
+    <li>An "Original" tile resets to the untouched photo in one tap; every filter has a
+        strength slider (1..5) with a live preview and a hold-to-compare peek of the
+        unfiltered original</li>
+    <li>The preview composites at a capped working resolution and the filter is re-applied
+        at the full resolution on save/share; saves go through the common gallery path (JPEG,
+        EXIF removed) and the feature is also reachable by sharing a single image into the
+        app</li>
+    <li>Measured runtimes on the api36_aosp EMULATOR (x86_64 — emulator numbers, NOT
+        mid-range-device numbers; a real-device measurement is still pending): at 900x1200,
+        Sketch 0.44 s, Cartoon 1.14 s, Smooth 0.37 s, Enhance 0.33 s, Denoise 0.88 s;
+        Denoise ~3 s on a 1600x2400 full-resolution save; the LUT/simple filters run in tens
+        of milliseconds</li>
+</ul>
+
 ### QR Scanner
 <ul>
     <li>Live camera scanning — frames are decoded in real time on-device using CameraX
@@ -170,7 +205,7 @@ The project follows a modular, layered architecture designed to separate concern
 ### Modules
 
 *   **`:app`**: The entry point. Contains all UI pages (home, the eight editors, QR scanner, AI detector), navigation registration, and the feature workflows.
-*   **`:ml-engine`**: The core intelligence. Encapsulates the logic engines (`FaceEngine`, `STEngine`, `QREngine`, `PersonSegEngine`, `DepthEngine`, `SubjectSegEngine`, `MagicEraserEngine`, `AIDetectEngine`, `PhotoRestoreEngine`), the AI model catalog with on-demand model download from Hugging Face (except IS-Net, which comes from the pinned rembg GitHub release), and background workers (`WorkManager`).
+*   **`:ml-engine`**: The core intelligence. Encapsulates the logic engines (`FaceEngine`, `STEngine`, `QREngine`, `PersonSegEngine`, `DepthEngine`, `SubjectSegEngine`, `MagicEraserEngine`, `AIDetectEngine`, `PhotoRestoreEngine`, `PhotoFiltersEngine`), the AI model catalog with on-demand model download from Hugging Face (except IS-Net, which comes from the pinned rembg GitHub release), and background workers (`WorkManager`).
 *   **`:base`**: Shared infrastructure. Contains DI setup (`a-provider` modules), utilities (`FileHelper`, `ImageHelper`, `MediaHelper`), common UI components, and the navigation route constants.
 *   **`:settings`**: In-app settings. Theme selection (light/dark/system, Material You dynamic colors), in-app log viewer, open-source licenses page (auto-generated at build time), version info, and a Storage page for managing the downloaded AI models (`ModelStorageManager` from `:ml-engine`, on which `:settings` depends).
 

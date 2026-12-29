@@ -80,6 +80,7 @@ class HomeWorkflow implements Serializable {
     private static final int REQUEST_CODE_IMAGE_LENS_BLUR = 11;
     private static final int REQUEST_CODE_IMAGE_BACKGROUND_REMOVAL = 12;
     private static final int REQUEST_CODE_IMAGE_REDACT = 13;
+    private static final int REQUEST_CODE_IMAGE_PHOTO_FILTER = 14;
 
     private transient INavigator mNavigator;
     private transient ProviderValue<FaceEngine> mFaceEngine;
@@ -167,6 +168,18 @@ class HomeWorkflow implements Serializable {
     public void startRedact() {
         requestWriteExternalStoragePermission(() ->
                 pickImage(REQUEST_CODE_IMAGE_REDACT, false), REQUEST_CODE_IMAGE_REDACT);
+    }
+
+    /**
+     * Start the photo filter flow: the whole-image OpenCV filter editor
+     * with the full 27-tile pack (passthrough plus 26 effects). The
+     * filtering runs fully on the in-box OpenCV modules, no model download
+     * is needed. The edit works on a single image, the pick is restricted
+     * to a single one.
+     */
+    public void startPhotoFilter() {
+        requestWriteExternalStoragePermission(() ->
+                pickImage(REQUEST_CODE_IMAGE_PHOTO_FILTER, false), REQUEST_CODE_IMAGE_PHOTO_FILTER);
     }
 
     public void startAIDetect() {
@@ -534,6 +547,11 @@ class HomeWorkflow implements Serializable {
                 // no model gate, the censoring runs on in-box OpenCV
                 pushRedactEditor(uris);
                 break;
+            case PHOTO_FILTER:
+                // no model gate, the filtering runs on the in-box OpenCV
+                // photo module
+                pushPhotoFilterEditor(uris);
+                break;
             case AI_DETECT:
                 startIfAIDetectModelsAvailable(() -> pushAIDetect(uris));
                 break;
@@ -601,6 +619,8 @@ class HomeWorkflow implements Serializable {
             startBackgroundRemoval();
         } else if (requestCode == REQUEST_CODE_IMAGE_REDACT) {
             startRedact();
+        } else if (requestCode == REQUEST_CODE_IMAGE_PHOTO_FILTER) {
+            startPhotoFilter();
         }
     }
 
@@ -620,6 +640,8 @@ class HomeWorkflow implements Serializable {
             pushMagicEraserEditor(collectPickedUris(data));
         } else if (requestCode == REQUEST_CODE_IMAGE_REDACT) {
             pushRedactEditor(collectPickedUris(data));
+        } else if (requestCode == REQUEST_CODE_IMAGE_PHOTO_FILTER) {
+            pushPhotoFilterEditor(collectPickedUris(data));
         } else if (requestCode == REQUEST_CODE_IMAGE_AI_DETECT) {
             pushAIDetect(collectPickedUris(data));
         } else if (requestCode == REQUEST_CODE_IMAGE_RESTORE) {
@@ -712,6 +734,20 @@ class HomeWorkflow implements Serializable {
         ArrayList<String> uris = new ArrayList<>();
         uris.add(pickedUris.get(0).toString());
         mNavigator.push(Routes.REDACT_EDITOR_PAGE, new UriList(uris));
+    }
+
+    /**
+     * Push the interactive photo filter editor page, the edit works on a
+     * single image so only the first given uri is taken (the magic eraser
+     * single-image pattern)
+     */
+    private void pushPhotoFilterEditor(List<Uri> pickedUris) {
+        if (pickedUris.isEmpty()) {
+            return;
+        }
+        ArrayList<String> uris = new ArrayList<>();
+        uris.add(pickedUris.get(0).toString());
+        mNavigator.push(Routes.PHOTO_FILTER_PAGE, new UriList(uris));
     }
 
     /**

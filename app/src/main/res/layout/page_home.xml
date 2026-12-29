@@ -85,6 +85,17 @@
                     app:icon="@drawable/ic_redact_black" />
 
                 <com.google.android.material.button.MaterialButton
+                    android:id="@+id/button_photo_filter"
+                    style="@style/Theme.Asnapblur.HomeMenuButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_columnWeight="1"
+                    android:layout_gravity="fill"
+                    android:gravity="center"
+                    android:text="@string/title_photo_filter"
+                    app:icon="@drawable/ic_photo_filter_black" />
+
+                <com.google.android.material.button.MaterialButton
                     android:id="@+id/button_ai_detect"
                     style="@style/Theme.Asnapblur.HomeMenuButton"
                     android:layout_width="0dp"

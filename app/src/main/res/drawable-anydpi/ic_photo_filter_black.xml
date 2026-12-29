@@ -1,0 +1,25 @@
+<!--
+    Photo filter icon: the Material "photo_filter" composition — an image
+    frame with four-point sparkles inside (the whole-image effect the
+    Filters editor applies), styled like the other home menu icons (see
+    ic_photo_restore_black).
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="960"
+    android:viewportHeight="960"
+    android:tint="#333333"
+    android:alpha="0.6">
+  <path
+      android:strokeColor="@android:color/white"
+      android:strokeWidth="56"
+      android:strokeLineJoin="round"
+      android:pathData="M200,180 H760 V780 H200 Z"/>
+  <path
+      android:fillColor="@android:color/white"
+      android:pathData="M450,360 Q482,478 600,510 Q482,542 450,660 Q418,542 300,510 Q418,478 450,360 Z"/>
+  <path
+      android:fillColor="@android:color/white"
+      android:pathData="M640,240 Q658,302 720,320 Q658,338 640,400 Q622,338 560,320 Q622,302 640,240 Z"/>
+</vector>

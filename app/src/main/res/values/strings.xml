@@ -167,4 +167,33 @@
          for any count), the PluralsCandidate heuristic false-positives on it -->
     <string name="title_share_target_chooser" tools:ignore="PluralsCandidate">Select a tool for %1$d image(s)</string>
     <string name="failed_to_load_shared_image">Couldn\'t load shared image(s)</string>
+    <string name="title_photo_filter">Filters</string>
+    <string name="filter_sketch">Sketch</string>
+    <string name="filter_cartoon">Cartoon</string>
+    <string name="filter_smooth">Smooth</string>
+    <string name="filter_enhance">Enhance</string>
+    <string name="filter_denoise">Denoise</string>
+    <string name="msg_discard_photo_filter_changes">Your filter edits have not been saved. Discard the changes?</string>
+    <string name="title_original">Original</string>
+    <string name="filter_noir">Noir</string>
+    <string name="filter_sepia">Sepia</string>
+    <string name="filter_posterize">Poster</string>
+    <string name="filter_solarize">Solar</string>
+    <string name="filter_auto">Auto</string>
+    <string name="filter_sharpen">Sharpen</string>
+    <string name="filter_pixel_art">Pixel</string>
+    <string name="filter_glow">Glow</string>
+    <string name="filter_punch">Punch</string>
+    <string name="filter_beauty">Beauty</string>
+    <string name="filter_comic">Comic</string>
+    <string name="filter_vintage">Vintage</string>
+    <string name="filter_motion">Motion</string>
+    <string name="filter_tilt_shift">Tilt</string>
+    <string name="filter_thermal">Thermal</string>
+    <string name="filter_vhs">VHS</string>
+    <string name="filter_anaglyph">3D</string>
+    <string name="filter_dither">Dither</string>
+    <string name="filter_fisheye">Fisheye</string>
+    <string name="filter_kaleido">Kaleido</string>
+    <string name="filter_hdr">HDR</string>
 </resources>

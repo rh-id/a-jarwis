@@ -9,8 +9,8 @@ Gradle wrapper is `gradlew.bat` (use `.\gradlew.bat <task>` in PowerShell). JDK 
 - Clean: `.\gradlew.bat clean`
 
 ## Tests (no JVM unit tests exist in repo)
-- Instrumented tests require a running emulator/device: `.\gradlew.bat connectedCheck`
-- Single module: `.\gradlew.bat :ml-engine:connectedAndroidTest`
+- Instrumented tests require a running emulator/device: full `.\gradlew.bat connectedCheck` = CI-only — locally the model-heavy classes get LMK-killed on the 3 GB emulator (NafNet ~2.2 GB native heap)
+- Per class locally: `.\gradlew.bat :ml-engine:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=<fqcn>"` — AGP does NOT support `--tests` on connected tasks
 
 ## Release bookkeeping
 - Bump `versionCode`/`versionName` in `app/build.gradle`, then add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` (Gradle copies it to `app/build/changelog.txt` for GitHub Release; build fails-soft if missing)
