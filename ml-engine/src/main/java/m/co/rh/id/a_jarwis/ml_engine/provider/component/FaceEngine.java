@@ -12,7 +12,9 @@ import android.graphics.Rect;
 import android.graphics.PointF;
 
 import m.co.rh.id.a_jarwis.ml_engine.model.BlurConfig;
+import m.co.rh.id.a_jarwis.ml_engine.model.CancelledCheck;
 import m.co.rh.id.a_jarwis.ml_engine.model.FaceLandmarks;
+import m.co.rh.id.a_jarwis.ml_engine.model.PipelineCancelledException;
 
 import org.opencv.android.Utils;
 import org.opencv.core.Mat;
@@ -145,13 +147,15 @@ public class FaceEngine {
      */
     public synchronized List<Rect> searchFace(Bitmap faceImage, Bitmap imageToBeSearch) {
         List<Rect> resultList = new ArrayList<>();
-        Mat faceLocOwner = detectFaceRaw(faceImage);
+        // no cancellation hook on this legacy flow yet: an always-false
+        // check keeps the internal detect/compare contract
+        Mat faceLocOwner = detectFaceRaw(faceImage, () -> false);
         Mat imageSearch = null;
         try {
             if (faceLocOwner.rows() > 1 || faceLocOwner.rows() < 1) {
                 throw new IllegalArgumentException("Face to be searched must be one only");
             }
-            imageSearch = detectFaceRaw(imageToBeSearch);
+            imageSearch = detectFaceRaw(imageToBeSearch, () -> false);
             int rowSize = imageSearch.rows();
             if (rowSize > 0) {
                 // row() returns a view sharing the owner's memory, the owner
@@ -162,7 +166,7 @@ public class FaceEngine {
                         Mat detectedFace = imageSearch.row(i);
                         try {
                             boolean faceSimilar = isFaceSimilar(faceImage, imageToBeSearch,
-                                    faceLoc, detectedFace);
+                                    faceLoc, detectedFace, () -> false);
                             if (faceSimilar) {
                                 resultList.add(faceDetectToRect(detectedFace));
                             }
@@ -185,10 +189,17 @@ public class FaceEngine {
 
     /**
      * Process bitmap using face detection engine and return a list of rectangle indicating location of faces
+     *
+     * @param bitmap image to be scanned, never recycled by this method
+     * @param cancelled abort hook, checked before the detector's native
+     * detect call so a dead consumer can stop the pipeline (throws
+     * PipelineCancelledException — treat it as a silent abort, not a
+     * failure)
      */
-    public synchronized List<Rect> detectFace(Bitmap bitmap) {
+    public synchronized List<Rect> detectFace(Bitmap bitmap,
+                                              CancelledCheck cancelled) {
         List<Rect> rectList = new ArrayList<>();
-        Mat faceOutput = detectFaceRaw(bitmap);
+        Mat faceOutput = detectFaceRaw(bitmap, cancelled);
         try {
             int totalFace = faceOutput.rows();
             for (int i = 0; i < totalFace; i++) {
@@ -208,7 +219,8 @@ public class FaceEngine {
     /**
      * Detect faces in the given bitmap and return their five-point landmarks
      * plus the face rect and detection score, one entry per detected face.
-     * Runs the same YuNet detector as {@link #detectFace(Bitmap)} — the
+     * Runs the same YuNet detector as
+     * {@link #detectFace(Bitmap, CancelledCheck)} — the
      * detection gates on the single FACE_DETECT model only, the SFace
      * recognizer stays untouched.
      * <p>
@@ -225,7 +237,9 @@ public class FaceEngine {
      */
     public synchronized List<FaceLandmarks> detectFaceLandmarks(Bitmap bitmap) {
         List<FaceLandmarks> landmarkList = new ArrayList<>();
-        Mat faceOutput = detectFaceRaw(bitmap);
+        // no cancellation hook on this flow yet (see detectFace): an
+        // always-false check keeps the internal detect contract
+        Mat faceOutput = detectFaceRaw(bitmap, () -> false);
         try {
             int totalFace = faceOutput.rows();
             for (int i = 0; i < totalFace; i++) {
@@ -269,7 +283,9 @@ public class FaceEngine {
      */
     public synchronized Bitmap blurFace(Bitmap originalBitmap, Collection<Bitmap> faces, boolean isExclude) {
         Bitmap result = null;
-        Mat rectList = detectFaceRaw(originalBitmap);
+        // no cancellation hook on this legacy flow yet (see detectFace): an
+        // always-false check keeps the internal detect/compare contract
+        Mat rectList = detectFaceRaw(originalBitmap, () -> false);
         try {
             if (rectList.rows() > 0) {
                 result = Bitmap.createBitmap(originalBitmap.getWidth(), originalBitmap.getHeight(), Bitmap.Config.ARGB_8888);
@@ -283,12 +299,12 @@ public class FaceEngine {
                         if (!excludedFaceEmpty) {
                             boolean skipBlur = false;
                             for (Bitmap bitmap : faces) {
-                                Mat excludeFaceMat = detectFaceRaw(bitmap);
+                                Mat excludeFaceMat = detectFaceRaw(bitmap, () -> false);
                                 try {
                                     Mat excludeFaceLoc = excludeFaceMat.row(0);
                                     try {
                                         boolean faceSimilar = isFaceSimilar(originalBitmap, bitmap,
-                                                faceLoc, excludeFaceLoc);
+                                                faceLoc, excludeFaceLoc, () -> false);
                                         if (faceSimilar) {
                                             if (isExclude) {
                                                 skipBlur = true;
@@ -578,10 +594,15 @@ public class FaceEngine {
      * never released by this method
      * @param face2Loc face location row of the detectFaceRaw output of image2Src,
      * never released by this method
+     * @param cancelled abort hook, checked immediately before the first
+     * feature() inference call so a dead consumer can stop the pipeline
+     * (throws PipelineCancelledException — the finally below releases every
+     * Mat on that path like on any failure)
      * @return true if similar, otherwise false
      */
     protected synchronized boolean isFaceSimilar(Bitmap image1Src, Bitmap image2Src,
-                                                 Mat face1Loc, Mat face2Loc) {
+                                                 Mat face1Loc, Mat face2Loc,
+                                                 CancelledCheck cancelled) {
         FaceRecognizerSF faceRecognizerSF = mEngineInstance.get().getFaceRecognizerModel();
         Mat image1 = new Mat();
         Mat image2 = new Mat();
@@ -598,6 +619,14 @@ public class FaceEngine {
             Imgproc.cvtColor(image2, image2, Imgproc.COLOR_RGBA2RGB);
             faceRecognizerSF.alignCrop(image1, face1Loc, alignedF1);
             faceRecognizerSF.alignCrop(image2, face2Loc, alignedF2);
+            // the cancel checkpoint fires immediately before the first
+            // feature() inference call (the finally below releases every
+            // Mat, the recognizer net is never released here)
+            if (cancelled.isCancelled()) {
+                throw new PipelineCancelledException(
+                        "FaceEngine face similarity aborted: the consumer is"
+                                + " cancelled");
+            }
             // the feature() forward output aliases the net's internal buffer
             // (OutputArray assign shares data by refcount), the next feature()
             // call overwrites it — the clone takes the result out before that
@@ -647,11 +676,16 @@ public class FaceEngine {
      * (see the class javadoc why the calls are synchronized).
      *
      * @param bitmap image to be scanned, never recycled by this method
+     * @param cancelled abort hook, checked immediately before the detector's
+     * native detect call so a dead consumer can stop the pipeline (throws
+     * PipelineCancelledException — the catch below releases the output Mat
+     * on that path like on any failure)
      * @return the raw detector output, one row per detected face (see
      * faceDetectToRect for the row layout), the caller owns it and must
      * release() it
      */
-    protected synchronized Mat detectFaceRaw(Bitmap bitmap) {
+    protected synchronized Mat detectFaceRaw(Bitmap bitmap,
+                                             CancelledCheck cancelled) {
         FaceDetectorYN faceDetectorYN = mEngineInstance.get().getFaceDetectModel();
         faceDetectorYN.setInputSize(new Size(bitmap.getWidth(), bitmap.getHeight()));
         Mat faceInput = new Mat();
@@ -659,6 +693,14 @@ public class FaceEngine {
         try {
             Utils.bitmapToMat(bitmap, faceInput);
             Imgproc.cvtColor(faceInput, faceInput, Imgproc.COLOR_RGBA2RGB);
+            // the cancel checkpoint fires immediately before the single
+            // native detect call (the face models are re-parsed per call,
+            // an aborted detection must not pay that parse)
+            if (cancelled.isCancelled()) {
+                throw new PipelineCancelledException(
+                        "FaceEngine face detection aborted: the consumer is"
+                                + " cancelled");
+            }
             faceDetectorYN.detect(faceInput, faceOutput);
         } catch (RuntimeException | OutOfMemoryError e) {
             // the caller only receives a Mat on the success path, a failed

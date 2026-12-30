@@ -10,7 +10,7 @@ import java.io.File;
 import java.io.FileNotFoundException;
 
 /**
- * Minimal test ContentProvider of {@link ImageHelperMetadataTest}: serves a
+ * Minimal test ContentProvider of {@link ImageHelperTest}: serves a
  * fixture file from the test cache dir through a plain content uri whose
  * unredacted bridge CANNOT apply (a non-MediaProvider authority with no
  * media uri), so the granted-but-not-ensured fallback path is exercised

@@ -16,6 +16,7 @@ import com.google.android.material.slider.Slider;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.ObjectInputStream;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -34,6 +35,7 @@ import io.reactivex.rxjava3.schedulers.Schedulers;
 import m.co.rh.id.a_jarwis.R;
 import m.co.rh.id.a_jarwis.app.ui.component.BrushOverlayView;
 import m.co.rh.id.a_jarwis.app.ui.component.EditorProgressDialog;
+import m.co.rh.id.a_jarwis.app.ui.component.UndoRedoStacks;
 import m.co.rh.id.a_jarwis.app.ui.page.nav.param.UriList;
 import m.co.rh.id.a_jarwis.base.provider.IStatefulViewProvider;
 import m.co.rh.id.a_jarwis.base.provider.component.helper.FileHelper;
@@ -127,12 +129,30 @@ public class RedactEditorPage extends StatefulView<Activity> implements RequireC
          */
         private ArrayList<EditorStroke> mStrokes;
         /**
+         * Strokes undone and available for redo; only the redo half of
+         * {@link UndoRedoStacks} is used here — the live {@link #mStrokes}
+         * list is the undo stack. Cleared when a new stroke is drawn and
+         * on reset (a newly committed edit invalidates the redo branch)
+         */
+        private UndoRedoStacks<EditorStroke> mRedoneStrokes =
+                new UndoRedoStacks<>();
+        /**
          * The censor style and strength, applied to ALL strokes (issue #26
          * apply-to-all precedent)
          */
         private CensorConfig mCensorConfig;
         private int mBrushSize;
         private boolean mHasUnsavedChanges;
+
+        private void readObject(ObjectInputStream in) throws IOException,
+                ClassNotFoundException {
+            in.defaultReadObject();
+            if (mRedoneStrokes == null) {
+                // a snapshot saved before the stroke redo existed (Java
+                // deserialization does not run the field initializer)
+                mRedoneStrokes = new UndoRedoStacks<>();
+            }
+        }
     }
 
     /**
@@ -178,6 +198,7 @@ public class RedactEditorPage extends StatefulView<Activity> implements RequireC
     private transient MaterialButtonToggleGroup mToggleCensorStyle;
     private transient Slider mSliderCensorStrength;
     private transient View mButtonUndo;
+    private transient View mButtonRedo;
     private transient View mButtonReset;
     /**
      * Busy-guard progress dialog of the load/save/share pipelines (see
@@ -332,6 +353,8 @@ public class RedactEditorPage extends StatefulView<Activity> implements RequireC
         });
         mButtonUndo = rootView.findViewById(R.id.button_undo);
         mButtonUndo.setOnClickListener(this);
+        mButtonRedo = rootView.findViewById(R.id.button_redo);
+        mButtonRedo.setOnClickListener(this);
         mButtonReset = rootView.findViewById(R.id.button_reset);
         mButtonReset.setOnClickListener(this);
         View saveButton = rootView.findViewById(R.id.button_save);
@@ -444,6 +467,7 @@ public class RedactEditorPage extends StatefulView<Activity> implements RequireC
         mToggleCensorStyle = null;
         mSliderCensorStrength = null;
         mButtonUndo = null;
+        mButtonRedo = null;
         mButtonReset = null;
         if (mSvProvider != null) {
             mSvProvider.dispose();
@@ -487,6 +511,8 @@ public class RedactEditorPage extends StatefulView<Activity> implements RequireC
         int id = view.getId();
         if (id == R.id.button_undo) {
             undoLastStroke();
+        } else if (id == R.id.button_redo) {
+            redoStroke();
         } else if (id == R.id.button_reset) {
             resetStrokes();
         } else if (id == R.id.button_save) {
@@ -541,6 +567,20 @@ public class RedactEditorPage extends StatefulView<Activity> implements RequireC
             return;
         }
         onCompareStart();
+    }
+
+    /**
+     * Cancel click handler of a progress dialog: dispose the running
+     * pipeline and hide the dialog. Every pipeline of this page is
+     * CHECKPOINT-LESS (the recomposite and the save/share re-encode are
+     * fast deterministic pure-OpenCV runs with no engine checkpoint), so
+     * the dispose is the honest cancel — the doOnDispose recycling cleans
+     * the abandoned run up
+     */
+    private void onPipelineCancelRequested(String rxKey, EditorState editorState) {
+        mRxDisposer.dispose(rxKey);
+        mProgressDialog.hide();
+        updateActionControls(editorState);
     }
 
     @Override
@@ -601,7 +641,8 @@ public class RedactEditorPage extends StatefulView<Activity> implements RequireC
      */
     private void loadPreview(EditorState editorState) {
         Activity activity = mNavigator.getActivity();
-        mProgressDialog.show(false, 0, activity.getString(R.string.loading_image));
+        mProgressDialog.show(false, 0, activity.getString(R.string.loading_image),
+                () -> onPipelineCancelRequested("loadPreview", editorState));
         mRxDisposer.add("loadPreview", Single.fromCallable(() ->
                         loadPreviewTask(editorState.mSourceUri))
                 .subscribeOn(Schedulers.from(mExecutorService))
@@ -770,6 +811,9 @@ public class RedactEditorPage extends StatefulView<Activity> implements RequireC
         if (editorState == null) {
             return;
         }
+        // a newly drawn stroke invalidates the redo branch (standard editor
+        // semantics), its entries are gone for good
+        editorState.mRedoneStrokes.clearRedo();
         editorState.mHasUnsavedChanges = true;
         updateActionControls(editorState);
         scheduleRecomposite();
@@ -953,8 +997,9 @@ public class RedactEditorPage extends StatefulView<Activity> implements RequireC
     }
 
     /**
-     * Remove the last committed stroke and recomposite the remaining ones
-     * (an emptied list shows the uncensored original directly)
+     * Remove the last committed stroke, push it to the redo stack (kept in
+     * the state so a redo can re-append it) and recomposite the remaining
+     * ones (an emptied list shows the uncensored original directly)
      */
     private void undoLastStroke() {
         if (mProgressDialog.isWorking()) {
@@ -964,14 +1009,39 @@ public class RedactEditorPage extends StatefulView<Activity> implements RequireC
         if (editorState == null || editorState.mStrokes.isEmpty()) {
             return;
         }
-        editorState.mStrokes.remove(editorState.mStrokes.size() - 1);
+        EditorStroke popped =
+                editorState.mStrokes.remove(editorState.mStrokes.size() - 1);
+        editorState.mRedoneStrokes.pushRedo(popped);
         editorState.mHasUnsavedChanges = !editorState.mStrokes.isEmpty();
         mEditorState.onNext(editorState);
         scheduleRecomposite();
     }
 
     /**
-     * Clear all committed strokes and show the uncensored original
+     * Re-append the most recently undone stroke (a no-op when the redo
+     * stack is empty): the stroke leaves the redo stack back onto the
+     * committed strokes (no cap here — the strokes are the persisted edit,
+     * see {@link #onStrokeCommitted()}) and the censor recomposite re-runs
+     * with it. No censoring re-inference beyond that recomposite.
+     */
+    private void redoStroke() {
+        if (mProgressDialog.isWorking()) {
+            return;
+        }
+        EditorState editorState = mEditorState.getValue();
+        if (editorState == null || !editorState.mRedoneStrokes.canRedo()) {
+            return;
+        }
+        EditorStroke redone = editorState.mRedoneStrokes.popRedo();
+        editorState.mStrokes.add(redone);
+        editorState.mHasUnsavedChanges = true;
+        mEditorState.onNext(editorState);
+        scheduleRecomposite();
+    }
+
+    /**
+     * Clear all committed strokes and show the uncensored original, the
+     * redo stack dies with them
      */
     private void resetStrokes() {
         if (mProgressDialog.isWorking()) {
@@ -982,6 +1052,7 @@ public class RedactEditorPage extends StatefulView<Activity> implements RequireC
             return;
         }
         editorState.mStrokes.clear();
+        editorState.mRedoneStrokes.clearRedo();
         editorState.mHasUnsavedChanges = false;
         mEditorState.onNext(editorState);
         scheduleRecomposite();
@@ -1076,16 +1147,19 @@ public class RedactEditorPage extends StatefulView<Activity> implements RequireC
 
     /**
      * Enable/disable the stroke actions: undo/reset work on the current
-     * strokes (save/share stay enabled, mirroring the magic eraser where
-     * saving the unedited original is allowed)
+     * strokes, redo needs an undone stroke (save/share stay enabled,
+     * mirroring the magic eraser where saving the unedited original is
+     * allowed)
      */
     private void updateActionControls(EditorState editorState) {
-        if (mButtonUndo == null || mButtonReset == null) {
+        if (mButtonUndo == null || mButtonRedo == null || mButtonReset == null) {
             return;
         }
         boolean hasStrokes = !editorState.mStrokes.isEmpty();
-        mButtonUndo.setEnabled(hasStrokes && !mProgressDialog.isWorking());
-        mButtonReset.setEnabled(hasStrokes && !mProgressDialog.isWorking());
+        boolean working = mProgressDialog.isWorking();
+        mButtonUndo.setEnabled(hasStrokes && !working);
+        mButtonRedo.setEnabled(editorState.mRedoneStrokes.canRedo() && !working);
+        mButtonReset.setEnabled(hasStrokes && !working);
     }
 
     private NavBackPressResult handleBack() {
@@ -1121,7 +1195,8 @@ public class RedactEditorPage extends StatefulView<Activity> implements RequireC
             return;
         }
         Activity activity = mNavigator.getActivity();
-        mProgressDialog.show(false, 0, activity.getString(R.string.saving_progress, 1, 1));
+        mProgressDialog.show(false, 0, activity.getString(R.string.saving_progress, 1, 1),
+                () -> onPipelineCancelRequested("saveImage", editorState));
         // snapshot of the committed strokes and a copy of the config, the
         // task works on its own copies (strokes painted during the save
         // stay in the current strokes, the saved image is exactly this
@@ -1204,7 +1279,8 @@ public class RedactEditorPage extends StatefulView<Activity> implements RequireC
         }
         Activity activity = mNavigator.getActivity();
         EditorState editorState = mEditorState.getValue();
-        mProgressDialog.show(false, 0, activity.getString(R.string.preparing_share));
+        mProgressDialog.show(false, 0, activity.getString(R.string.preparing_share),
+                () -> onPipelineCancelRequested("shareImage", editorState));
         // snapshot of the committed strokes and a copy of the config, the
         // task works on its own copies (see saveImage)
         ArrayList<EditorStroke> strokes = new ArrayList<>(editorState.mStrokes);

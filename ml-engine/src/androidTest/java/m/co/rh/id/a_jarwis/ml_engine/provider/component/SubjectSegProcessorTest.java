@@ -133,7 +133,7 @@ public class SubjectSegProcessorTest {
     public void computeMask_matchesInputDimensionsAndRange() {
         Bitmap bitmap = buildSubjectBitmap(1024, 1024);
         SubjectSegProcessor processor = cachedProcessor();
-        Mat mask = processor.computeMask(bitmap);
+        Mat mask = processor.computeMask(bitmap, () -> false);
         try {
             // upsampled to the input bitmap resolution for compositing
             assertEquals(bitmap.getWidth(), mask.cols());
@@ -179,7 +179,7 @@ public class SubjectSegProcessorTest {
     public void hasSubject_trueOnSyntheticSubject() {
         Bitmap bitmap = buildSubjectBitmap(1024, 1024);
         SubjectSegProcessor processor = cachedProcessor();
-        Mat mask = processor.computeMask(bitmap);
+        Mat mask = processor.computeMask(bitmap, () -> false);
         try {
             assertTrue("synthetic subject image must contain a subject",
                     SubjectSegProcessor.hasSubject(mask));
@@ -239,7 +239,7 @@ public class SubjectSegProcessorTest {
     public void computeMask_portraitFindsSubject() {
         Bitmap bitmap = decodeTestImage(R.raw.subject_seg_portrait);
         SubjectSegProcessor processor = cachedProcessor();
-        Mat mask = processor.computeMask(bitmap);
+        Mat mask = processor.computeMask(bitmap, () -> false);
         try {
             assertTrue("the lowest-contrast real subject anchor must not be"
                             + " zeroed by the raw-signal contrast gate (nonzero"
@@ -269,7 +269,7 @@ public class SubjectSegProcessorTest {
     public void computeMask_portraitShirtInteriorHardened() {
         Bitmap bitmap = decodeTestImage(R.raw.subject_seg_portrait);
         SubjectSegProcessor processor = cachedProcessor();
-        Mat mask = processor.computeMask(bitmap);
+        Mat mask = processor.computeMask(bitmap, () -> false);
         try {
             int minAlpha = maskBlockMinAlpha(mask, SHIRT_PROBE_X,
                     SHIRT_PROBE_Y, SHIRT_PROBE_HALF_SIZE);
@@ -295,7 +295,7 @@ public class SubjectSegProcessorTest {
     public void computeMask_portraitCloseupFullFrameSubjectKept() {
         Bitmap bitmap = decodeTestImage(R.raw.subject_seg_portrait_closeup);
         SubjectSegProcessor processor = cachedProcessor();
-        Mat mask = processor.computeMask(bitmap);
+        Mat mask = processor.computeMask(bitmap, () -> false);
         try {
             assertTrue("the full-frame subject must not be zeroed by the"
                             + " raw-signal contrast gate (nonzero pixels "
@@ -323,7 +323,7 @@ public class SubjectSegProcessorTest {
                 Bitmap.Config.ARGB_8888);
         bitmap.eraseColor(Color.rgb(128, 128, 128));
         SubjectSegProcessor processor = cachedProcessor();
-        Mat mask = processor.computeMask(bitmap);
+        Mat mask = processor.computeMask(bitmap, () -> false);
         try {
             assertEquals("a uniform gray frame must produce an all-zero"
                             + " mask (nonzero pixels "
@@ -349,7 +349,7 @@ public class SubjectSegProcessorTest {
     public void computeMask_linearGradientRejectedByContrastGate() {
         Bitmap bitmap = buildGradientBitmap(1024, 1024);
         SubjectSegProcessor processor = cachedProcessor();
-        Mat mask = processor.computeMask(bitmap);
+        Mat mask = processor.computeMask(bitmap, () -> false);
         try {
             assertEquals("a subject-less linear gradient must produce an"
                             + " all-zero mask (nonzero pixels "
@@ -439,7 +439,7 @@ public class SubjectSegProcessorTest {
                 // reference is null, an inference would be a native
                 // use-after-free if the guard did not exist
                 processor.computeMask(Bitmap.createBitmap(64, 64,
-                        Bitmap.Config.ARGB_8888));
+                        Bitmap.Config.ARGB_8888), () -> false);
                 fail("a released processor must refuse inference");
             } catch (IllegalStateException expected) {
                 // the documented released-processor contract

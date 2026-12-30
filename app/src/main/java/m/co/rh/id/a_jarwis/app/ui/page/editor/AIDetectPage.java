@@ -7,9 +7,7 @@ import android.graphics.Bitmap;
 import android.net.Uri;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.ProgressBar;
 
-import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.widget.AppCompatImageView;
 import androidx.appcompat.widget.AppCompatTextView;
 
@@ -24,10 +22,12 @@ import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import m.co.rh.id.a_jarwis.R;
+import m.co.rh.id.a_jarwis.app.ui.component.EditorProgressDialog;
 import m.co.rh.id.a_jarwis.app.ui.page.nav.param.UriList;
 import m.co.rh.id.a_jarwis.base.provider.IStatefulViewProvider;
 import m.co.rh.id.a_jarwis.base.provider.component.helper.ImageHelper;
 import m.co.rh.id.a_jarwis.base.rx.RxDisposer;
+import m.co.rh.id.a_jarwis.ml_engine.model.PipelineCancelledException;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.AIDetectEngine;
 import m.co.rh.id.alogger.ILogger;
 import m.co.rh.id.anavigator.NavRoute;
@@ -144,13 +144,14 @@ public class AIDetectPage extends StatefulView<Activity> implements RequireCompo
     private transient AppCompatTextView mTextDisclaimer;
     private transient View mButtonPickAnother;
     /**
-     * Busy-guard progress dialog of the analyze pipeline (the
-     * dialog_face_editor_progress layout, the QRScannerPage pattern), its
-     * isShowing is the gate every analyze relies on
+     * Busy-guard progress dialog of the analyze pipeline (see
+     * {@link EditorProgressDialog}), its isWorking is the gate every analyze
+     * relies on. The dialog carries a cancel button backed by the Rx
+     * dispose (the analyze is a checkpoint-less decode + classify run, the
+     * in-flight task's delivery is cut and the ownership exchange below
+     * drains the result it would have produced)
      */
-    private transient AlertDialog mProgressDialog;
-    private transient ProgressBar mProgressBar;
-    private transient AppCompatTextView mTextProgress;
+    private transient EditorProgressDialog mProgressDialog;
 
     // runtime, never serialized: a process restore re-runs the pipeline
     // from the persisted route args
@@ -174,6 +175,9 @@ public class AIDetectPage extends StatefulView<Activity> implements RequireCompo
     @Override
     protected View createView(Activity activity, ViewGroup container) {
         View rootView = activity.getLayoutInflater().inflate(R.layout.page_ai_detect, container, false);
+        // the busy-guard progress dialog component is created before the
+        // first pipeline can start (the analyze below shows it)
+        mProgressDialog = new EditorProgressDialog(activity, R.string.title_ai_detect);
         mToolbar = rootView.findViewById(R.id.toolbar);
         mToolbar.setNavigationOnClickListener(v -> mNavigator.pop());
         mImageView = rootView.findViewById(R.id.image_view);
@@ -200,13 +204,9 @@ public class AIDetectPage extends StatefulView<Activity> implements RequireCompo
     public void dispose(Activity activity) {
         super.dispose(activity);
         if (mProgressDialog != null) {
-            if (mProgressDialog.isShowing()) {
-                mProgressDialog.dismiss();
-            }
+            mProgressDialog.dispose();
             mProgressDialog = null;
         }
-        mProgressBar = null;
-        mTextProgress = null;
         if (mPreviewBitmap != null) {
             mPreviewBitmap.recycle();
             mPreviewBitmap = null;
@@ -282,12 +282,17 @@ public class AIDetectPage extends StatefulView<Activity> implements RequireCompo
         if (isWorking()) {
             return;
         }
-        showProgressDialog(activity.getString(R.string.msg_ai_detect_analyze_busy));
+        // single image per run, the progress is indeterminate; the analyze
+        // is a checkpoint-less decode + classify run, the dialog cancel
+        // DISPOSES it (the in-flight task's delivery is cut)
+        mProgressDialog.show(false, 0,
+                activity.getString(R.string.msg_ai_detect_analyze_busy),
+                () -> onAnalyzeCancelRequested());
         mRxDisposer.add("startAnalyze", Single.fromCallable(() -> analyzeTask(sourceUri))
                 .subscribeOn(Schedulers.from(mExecutorService))
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe((result, throwable) -> {
-                    hideProgressDialog();
+                    mProgressDialog.hide();
                     ILogger logger = mLogger;
                     if (throwable != null) {
                         // the error is logged and toasted, the "check
@@ -341,6 +346,13 @@ public class AIDetectPage extends StatefulView<Activity> implements RequireCompo
         } catch (Exception | OutOfMemoryError e) {
             if (bitmap != null) {
                 bitmap.recycle();
+            }
+            if (e instanceof PipelineCancelledException) {
+                // defensive: this pipeline carries no engine checkpoint
+                // today, but a cancel is a silent abort if one ever lands —
+                // rethrow it unwrapped so the error consumer recognizes it,
+                // never a failure toast on the retry path
+                throw (PipelineCancelledException) e;
             }
             throw new RuntimeException(e);
         }
@@ -422,37 +434,26 @@ public class AIDetectPage extends StatefulView<Activity> implements RequireCompo
         return null;
     }
 
-    // busy-guard progress dialog (the QRScannerPage pattern)
+    // busy-guard progress dialog
 
     private boolean isWorking() {
-        return mProgressDialog != null && mProgressDialog.isShowing();
+        return mProgressDialog != null && mProgressDialog.isWorking();
     }
 
-    private void showProgressDialog(String message) {
-        if (mProgressDialog == null) {
-            Activity activity = mNavigator.getActivity();
-            View contentView = activity.getLayoutInflater()
-                    .inflate(R.layout.dialog_face_editor_progress, null);
-            mProgressBar = contentView.findViewById(R.id.progressBar);
-            mTextProgress = contentView.findViewById(R.id.text_progress);
-            mProgressDialog = new AlertDialog.Builder(activity)
-                    .setTitle(R.string.title_ai_detect)
-                    .setView(contentView)
-                    .setCancelable(false)
-                    .create();
-            mProgressDialog.show();
+    /**
+     * Cancel click handler of the CHECKPOINT-LESS analyze dialog: dispose
+     * the running analyze, drain an analyze result the cancelled delivery
+     * will never consume (the ownership exchange, see mPendingResult — the
+     * same cleanup the page dispose runs) and hide the dialog
+     */
+    private void onAnalyzeCancelRequested() {
+        mRxDisposer.dispose("startAnalyze");
+        if (mPendingResult != null) {
+            AnalyzeResult pendingResult = mPendingResult.getAndSet(null);
+            if (pendingResult != null) {
+                pendingResult.mBitmap.recycle();
+            }
         }
-        // single image per run, the progress is indeterminate
-        mProgressBar.setIndeterminate(true);
-        mTextProgress.setText(message);
-    }
-
-    private void hideProgressDialog() {
-        if (mProgressDialog != null && mProgressDialog.isShowing()) {
-            mProgressDialog.dismiss();
-        }
-        mProgressDialog = null;
-        mProgressBar = null;
-        mTextProgress = null;
+        mProgressDialog.hide();
     }
 }

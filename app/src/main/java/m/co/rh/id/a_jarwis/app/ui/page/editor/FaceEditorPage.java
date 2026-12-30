@@ -10,7 +10,6 @@ import android.graphics.Rect;
 import android.net.Uri;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.ProgressBar;
 
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.widget.AppCompatImageButton;
@@ -18,11 +17,13 @@ import androidx.appcompat.widget.AppCompatImageView;
 import androidx.appcompat.widget.AppCompatTextView;
 import androidx.core.content.ContextCompat;
 import com.google.android.material.appbar.MaterialToolbar;
+import com.google.android.material.button.MaterialButton;
 import com.google.android.material.button.MaterialButtonToggleGroup;
 import com.google.android.material.slider.Slider;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.ObjectInputStream;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -30,6 +31,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import co.rh.id.lib.rx3_utils.subject.SerialBehaviorSubject;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
@@ -37,6 +39,8 @@ import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import m.co.rh.id.a_jarwis.R;
+import m.co.rh.id.a_jarwis.app.ui.component.EditorProgressDialog;
+import m.co.rh.id.a_jarwis.app.ui.component.UndoRedoStacks;
 import m.co.rh.id.a_jarwis.app.ui.page.nav.param.UriList;
 import m.co.rh.id.a_jarwis.base.provider.IStatefulViewProvider;
 import m.co.rh.id.a_jarwis.base.provider.component.helper.FileHelper;
@@ -46,6 +50,8 @@ import m.co.rh.id.a_jarwis.base.rx.RxDisposer;
 import m.co.rh.id.a_jarwis.base.ui.component.ZoomPanController;
 import m.co.rh.id.a_jarwis.base.util.UiUtils;
 import m.co.rh.id.a_jarwis.ml_engine.model.BlurConfig;
+import m.co.rh.id.a_jarwis.ml_engine.model.CancelledCheck;
+import m.co.rh.id.a_jarwis.ml_engine.model.PipelineCancelledException;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.FaceEngine;
 import m.co.rh.id.a_jarwis.settings.provider.component.SettingsSharedPreferences;
 import m.co.rh.id.alogger.ILogger;
@@ -99,6 +105,54 @@ public class FaceEditorPage extends StatefulView<Activity> implements RequireCom
         private int mCurrentIndex;
         private ArrayList<ImageEditState> mImageEditStates;
         private boolean mHasUnsavedChanges;
+        /**
+         * Per-image undo/redo stacks (one holder per image, aligned with
+         * mImageEditStates), persisted so undo/redo survives a process
+         * death. Every entry is the deep-copied PRIOR snapshot of one image
+         * tagged with the batch id of the committed edit: a single edit
+         * pushes a one-image batch, a bulk op pushes the SAME id to EVERY
+         * affected image's stack so one undo reverts the whole bulk op
+         */
+        private ArrayList<UndoRedoStacks<ImageEditEntry>> mUndoRedoStacks;
+        /**
+         * Monotonic batch id counter of the pushed entries, every committed
+         * edit allocates a fresh id so the coordinated undo/redo pop can
+         * match a bulk op's sibling entries unambiguously
+         */
+        private int mNextBatchId;
+
+        private void readObject(ObjectInputStream in) throws IOException,
+                ClassNotFoundException {
+            in.defaultReadObject();
+            if (mUndoRedoStacks == null) {
+                // a snapshot saved before the undo/redo stacks existed (Java
+                // deserialization does not run the field initializer)
+                mUndoRedoStacks = new ArrayList<>();
+                int imageCount = mImageEditStates == null
+                        ? 0 : mImageEditStates.size();
+                for (int i = 0; i < imageCount; i++) {
+                    mUndoRedoStacks.add(new UndoRedoStacks<>());
+                }
+            }
+        }
+    }
+
+    /**
+     * One undo/redo entry of a single image: the deep-copied snapshot of
+     * the image's whole edit state plus the batch id of the committed edit
+     * (the id groups a bulk op's sibling entries across the per-image
+     * stacks so a single undo reverts the whole bulk op)
+     */
+    private static class ImageEditEntry implements Serializable {
+        private static final long serialVersionUID = 1L;
+
+        private final int mBatchId;
+        private final ImageEditState mSnapshot;
+
+        private ImageEditEntry(int batchId, ImageEditState snapshot) {
+            mBatchId = batchId;
+            mSnapshot = snapshot;
+        }
     }
 
     /**
@@ -155,6 +209,31 @@ public class FaceEditorPage extends StatefulView<Activity> implements RequireCom
 
         private void setBlurConfig(BlurConfig blurConfig) {
             mBlurConfig = blurConfig;
+        }
+
+        /**
+         * @return a deep copy of this edit state, the rect arrays and the
+         * toggle list are copied too (the live state mutates them in place)
+         */
+        private ImageEditState snapshot() {
+            ImageEditState snapshot = new ImageEditState();
+            if (mFaceRects != null) {
+                ArrayList<int[]> faceRects = new ArrayList<>(mFaceRects.size());
+                for (int[] rectArr : mFaceRects) {
+                    faceRects.add(new int[]{rectArr[0], rectArr[1],
+                            rectArr[2], rectArr[3]});
+                }
+                snapshot.mFaceRects = faceRects;
+            }
+            if (mBlurFaceList != null) {
+                snapshot.mBlurFaceList = new ArrayList<>(mBlurFaceList);
+            }
+            snapshot.mPreviewWidth = mPreviewWidth;
+            snapshot.mPreviewHeight = mPreviewHeight;
+            if (mBlurConfig != null) {
+                snapshot.mBlurConfig = new BlurConfig(mBlurConfig);
+            }
+            return snapshot;
         }
     }
 
@@ -252,9 +331,14 @@ public class FaceEditorPage extends StatefulView<Activity> implements RequireCom
     private transient MaterialButtonToggleGroup mToggleCensorStyle;
     private transient Slider mSliderBlurStrength;
     private transient AppCompatTextView mTextNoFace;
-    private transient AlertDialog mProgressDialog;
-    private transient ProgressBar mProgressBar;
-    private transient AppCompatTextView mTextProgress;
+    private transient MaterialButton mButtonUndo;
+    private transient MaterialButton mButtonRedo;
+    /**
+     * Busy-guard progress dialog of the editor pipelines (see
+     * {@link EditorProgressDialog}), its isWorking is the gate every
+     * pipeline relies on
+     */
+    private transient EditorProgressDialog mProgressDialog;
 
     // runtime
     private transient PreviewCache mPreviewCache;
@@ -280,6 +364,12 @@ public class FaceEditorPage extends StatefulView<Activity> implements RequireCom
      * programmatically, so the update does not feed back into the change handlers
      */
     private transient boolean mIsUpdatingBlurConfigControls;
+    /**
+     * Set as the very first step of dispose: the detection pipeline's
+     * CancelledCheck reads it alongside the dialog cancel flag, so an
+     * engine checkpoint aborts a detection nobody will ever receive
+     */
+    private transient volatile boolean mIsDisposed;
 
     public FaceEditorPage() {
         mEditorState = new SerialBehaviorSubject<>();
@@ -311,6 +401,9 @@ public class FaceEditorPage extends StatefulView<Activity> implements RequireCom
     @Override
     protected View createView(Activity activity, ViewGroup container) {
         View rootView = activity.getLayoutInflater().inflate(R.layout.page_face_editor, container, false);
+        // the busy-guard progress dialog component is created before the
+        // first pipeline can start (the face detection below shows it)
+        mProgressDialog = new EditorProgressDialog(activity, R.string.title_blur_face);
         MaterialToolbar toolbar = rootView.findViewById(R.id.toolbar);
         toolbar.setNavigationOnClickListener(v -> {
             NavBackPressResult result = handleBack();
@@ -386,6 +479,10 @@ public class FaceEditorPage extends StatefulView<Activity> implements RequireCom
             }
         });
         mTextNoFace = rootView.findViewById(R.id.text_no_face);
+        mButtonUndo = rootView.findViewById(R.id.button_undo);
+        mButtonUndo.setOnClickListener(this);
+        mButtonRedo = rootView.findViewById(R.id.button_redo);
+        mButtonRedo.setOnClickListener(this);
         View blurAllButton = rootView.findViewById(R.id.button_blur_all);
         blurAllButton.setOnClickListener(this);
         View clearAllButton = rootView.findViewById(R.id.button_clear_all);
@@ -453,14 +550,14 @@ public class FaceEditorPage extends StatefulView<Activity> implements RequireCom
     @Override
     public void dispose(Activity activity) {
         super.dispose(activity);
+        // flagged before any cleanup: the detection pipeline's
+        // CancelledCheck reads it (see mIsDisposed), so an engine
+        // checkpoint aborts instead of running to completion for nothing
+        mIsDisposed = true;
         if (mProgressDialog != null) {
-            if (mProgressDialog.isShowing()) {
-                mProgressDialog.dismiss();
-            }
+            mProgressDialog.dispose();
             mProgressDialog = null;
         }
-        mProgressBar = null;
-        mTextProgress = null;
         if (mZoomPanController != null) {
             // close a pending compare display before any bitmap is recycled
             mZoomPanController.endCompare();
@@ -507,6 +604,8 @@ public class FaceEditorPage extends StatefulView<Activity> implements RequireCom
         mToggleCensorStyle = null;
         mSliderBlurStrength = null;
         mTextNoFace = null;
+        mButtonUndo = null;
+        mButtonRedo = null;
         if (mSvProvider != null) {
             mSvProvider.dispose();
             mSvProvider = null;
@@ -530,6 +629,10 @@ public class FaceEditorPage extends StatefulView<Activity> implements RequireCom
             setAllFacesBlurred(false);
         } else if (id == R.id.button_apply_all) {
             applyBlurConfigToAll();
+        } else if (id == R.id.button_undo) {
+            undoImageEdit();
+        } else if (id == R.id.button_redo) {
+            redoImageEdit();
         } else if (id == R.id.button_prev_image) {
             switchImage(-1);
         } else if (id == R.id.button_next_image) {
@@ -571,11 +674,13 @@ public class FaceEditorPage extends StatefulView<Activity> implements RequireCom
         EditorState editorState = new EditorState();
         editorState.mUris = new ArrayList<>();
         editorState.mImageEditStates = new ArrayList<>();
+        editorState.mUndoRedoStacks = new ArrayList<>();
         if (mNavRoute != null && mNavRoute.getRouteArgs() instanceof UriList) {
             editorState.mUris.addAll(((UriList) mNavRoute.getRouteArgs()).getUris());
         }
         for (int i = 0; i < editorState.mUris.size(); i++) {
             editorState.mImageEditStates.add(new ImageEditState());
+            editorState.mUndoRedoStacks.add(new UndoRedoStacks<>());
         }
         return editorState;
     }
@@ -584,6 +689,7 @@ public class FaceEditorPage extends StatefulView<Activity> implements RequireCom
         Activity activity = mNavigator.getActivity();
         updatePager(activity, editorState);
         updateBlurConfigControls(editorState);
+        updateUndoRedoControls();
         if (mIsDetecting) {
             // the detection pipeline builds the preview cache of the displayed image itself
             return;
@@ -634,42 +740,83 @@ public class FaceEditorPage extends StatefulView<Activity> implements RequireCom
         int total = pendingIndexes.size();
         mIsDetecting = true;
         mDetectionProgressCount = 0;
-        showProgressDialog(true, total,
+        // fresh per-pipeline cancel flag: the dialog cancel click flags it,
+        // the engine aborts at its next detection checkpoint (the delivered
+        // PipelineCancelledException is the single cancel path, the click
+        // never disposes the subscription)
+        AtomicBoolean cancelFlag = new AtomicBoolean(false);
+        mProgressDialog.show(true, total,
                 activity.getString(R.string.detecting_faces_progress,
-                        mDetectionProgressCount, total));
+                        mDetectionProgressCount, total),
+                () -> onDetectionCancelRequested(cancelFlag));
         mRxDisposer.add("startFaceDetection", Flowable.fromIterable(pendingIndexes)
                 .subscribeOn(Schedulers.from(mExecutorService))
-                .map(index -> detectImageTask(editorState, index))
+                .map(index -> detectImageTask(editorState, index,
+                        () -> mIsDisposed || cancelFlag.get()))
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(
                         detectedImage -> {
                             onImageDetected(editorState, detectedImage);
                             mDetectionProgressCount++;
-                            updateProgressDialog(mDetectionProgressCount, total,
+                            mProgressDialog.update(mDetectionProgressCount, total,
                                     activity.getString(R.string.detecting_faces_progress,
                                             mDetectionProgressCount, total));
                         },
                         throwable -> {
                             mIsDetecting = false;
-                            hideProgressDialog();
+                            mProgressDialog.hide();
+                            if (throwable instanceof PipelineCancelledException) {
+                                // the dialog cancel checkpoint abort is a
+                                // silent restore, not a failure: dispose the
+                                // delivered pipeline (hygiene) and show the
+                                // current image undetected — a cancelled
+                                // detection must never commit the empty-rects
+                                // state the task catch would have produced
+                                mRxDisposer.dispose("startFaceDetection");
+                                displayCurrentImage(mEditorState.getValue());
+                                updateUndoRedoControls();
+                                return;
+                            }
                             // a catastrophic scheduler error must not leave a blank editor,
                             // the preview build degrades gracefully with null rects
                             displayCurrentImage(mEditorState.getValue());
+                            updateUndoRedoControls();
                             mLogger.e(TAG, throwable.getMessage(), throwable);
                         },
                         () -> {
                             mIsDetecting = false;
-                            hideProgressDialog();
+                            mProgressDialog.hide();
                             displayCurrentImage(mEditorState.getValue());
+                            updateUndoRedoControls();
                         }
                 ));
     }
 
     /**
+     * Cancel click handler of the CHECKPOINT-BACKED detection dialog (the
+     * engine aborts at its next detection checkpoint): flag the running
+     * pipeline's fresh per-pipeline flag, hide the dialog and restore the
+     * controls. The Rx subscription is deliberately NOT disposed here: the
+     * delivered checkpoint error is the single cancel path (the error
+     * consumer recognizes the {@link PipelineCancelledException} and
+     * silently restores), so a detection started right after this cancel
+     * can never be aborted by the stale flag — it carries a fresh one
+     */
+    private void onDetectionCancelRequested(AtomicBoolean cancelFlag) {
+        cancelFlag.set(true);
+        mProgressDialog.hide();
+        updateUndoRedoControls();
+    }
+
+    /**
      * Decode the downscaled preview of the image at the given index and detect its faces.
      * Runs on a background thread.
+     *
+     * @param cancelled abort hook of the detection dialog cancel (checked by
+     *                  the engine before its detection run)
      */
-    private DetectedImage detectImageTask(EditorState editorState, int index) {
+    private DetectedImage detectImageTask(EditorState editorState, int index,
+                                          CancelledCheck cancelled) {
         DetectedImage detectedImage = new DetectedImage(index);
         Bitmap preview = null;
         ArrayList<Bitmap> blurredCrops = null;
@@ -685,7 +832,7 @@ public class FaceEditorPage extends StatefulView<Activity> implements RequireCom
                     ? Uri.fromFile(detectedImage.mSourceFile) : sourceUri;
             preview = mImageHelper.decodeDownscaledBitmap(uri, PREVIEW_MAX_DIM);
             float previewScale = computePreviewScale(uri, preview);
-            List<Rect> detectedRects = mFaceEngine.detectFace(preview);
+            List<Rect> detectedRects = mFaceEngine.detectFace(preview, cancelled);
             ArrayList<int[]> faceRects = new ArrayList<>();
             ArrayList<Boolean> blurFaceList = new ArrayList<>();
             for (Rect rect : detectedRects) {
@@ -712,6 +859,13 @@ public class FaceEditorPage extends StatefulView<Activity> implements RequireCom
                 preview = null; // the ownership moved to the preview cache
             }
         } catch (Exception | OutOfMemoryError e) {
+            if (e instanceof PipelineCancelledException) {
+                // a cancel is a silent abort, never a detection failure:
+                // rethrow it unwrapped so the pipeline error consumer
+                // recognizes it — degrading it into the empty-rects state
+                // below would COMMIT the cancelled detection
+                throw (PipelineCancelledException) e;
+            }
             mLogger.e(TAG, e.getMessage(), e);
             if (blurredCrops != null) {
                 // the preview cache build failed before the cache took ownership,
@@ -802,13 +956,15 @@ public class FaceEditorPage extends StatefulView<Activity> implements RequireCom
     private void preparePreviewCache(EditorState editorState) {
         int index = editorState.mCurrentIndex;
         Activity activity = mNavigator.getActivity();
-        showProgressDialog(false, 0, activity.getString(R.string.loading_image));
+        mProgressDialog.show(false, 0, activity.getString(R.string.loading_image),
+                () -> onPipelineCancelRequested("preparePreviewCache"));
         mRxDisposer.add("preparePreviewCache", Single.fromCallable(() ->
                         buildPreviewCache(editorState, index))
                 .subscribeOn(Schedulers.from(mExecutorService))
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe((previewCache, throwable) -> {
-                    hideProgressDialog();
+                    mProgressDialog.hide();
+                    updateUndoRedoControls();
                     if (throwable != null) {
                         mLogger.e(TAG, throwable.getMessage(), throwable);
                         return;
@@ -981,10 +1137,13 @@ public class FaceEditorPage extends StatefulView<Activity> implements RequireCom
         if (faceIndex < 0) {
             return;
         }
+        pushUndoEntries(editorState,
+                new int[]{editorState.mCurrentIndex});
         ArrayList<Boolean> blurFaceList = imageEditState.getBlurFaceList();
         blurFaceList.set(faceIndex, !blurFaceList.get(faceIndex));
         editorState.mHasUnsavedChanges = true;
         mEditorState.onNext(editorState);
+        updateUndoRedoControls();
     }
 
     /**
@@ -1026,13 +1185,20 @@ public class FaceEditorPage extends StatefulView<Activity> implements RequireCom
         boolean changed = false;
         for (int i = 0; i < blurFaceList.size(); i++) {
             if (blurFaceList.get(i) != blurred) {
-                blurFaceList.set(i, blurred);
                 changed = true;
+                break;
             }
         }
         if (changed) {
+            // one batch entry for the whole sweep of this image, so a
+            // single undo reverts every toggle it made
+            pushUndoEntries(editorState, new int[]{editorState.mCurrentIndex});
+            for (int i = 0; i < blurFaceList.size(); i++) {
+                blurFaceList.set(i, blurred);
+            }
             editorState.mHasUnsavedChanges = true;
             mEditorState.onNext(editorState);
+            updateUndoRedoControls();
         }
     }
 
@@ -1054,19 +1220,27 @@ public class FaceEditorPage extends StatefulView<Activity> implements RequireCom
         // routed through getBlurConfig so a legacy-null config on them receives
         // the current config instead of the session default
         BlurConfig currentConfig = getBlurConfig(editorState, editorState.mCurrentIndex);
-        boolean changed = false;
-        for (ImageEditState imageEditState : editorState.mImageEditStates) {
-            BlurConfig blurConfig = imageEditState.getBlurConfig();
+        ArrayList<Integer> affectedIndexes = new ArrayList<>();
+        for (int i = 0; i < editorState.mImageEditStates.size(); i++) {
+            BlurConfig blurConfig = editorState.mImageEditStates.get(i).getBlurConfig();
             if (blurConfig == null || !blurConfig.equals(currentConfig)) {
-                // each state holder must own its config instance, a shared
-                // instance would be aliased across the serialized states
-                imageEditState.setBlurConfig(new BlurConfig(currentConfig));
-                changed = true;
+                affectedIndexes.add(i);
             }
         }
-        if (changed) {
+        if (!affectedIndexes.isEmpty()) {
+            // ONE batch entry covering every affected image (one entry per
+            // image under one batch id), so a single undo reverts the whole
+            // bulk op
+            pushUndoEntries(editorState, affectedIndexes);
+            for (int index : affectedIndexes) {
+                // each state holder must own its config instance, a shared
+                // instance would be aliased across the serialized states
+                editorState.mImageEditStates.get(index)
+                        .setBlurConfig(new BlurConfig(currentConfig));
+            }
             editorState.mHasUnsavedChanges = true;
             mEditorState.onNext(editorState);
+            updateUndoRedoControls();
         }
     }
 
@@ -1119,10 +1293,12 @@ public class FaceEditorPage extends StatefulView<Activity> implements RequireCom
         if (currentConfig.getShape() == shape) {
             return;
         }
+        pushUndoEntries(editorState, new int[]{editorState.mCurrentIndex});
         BlurConfig newConfig = new BlurConfig(currentConfig);
         newConfig.setShape(shape);
         editorState.mImageEditStates.get(editorState.mCurrentIndex).setBlurConfig(newConfig);
         applyBlurConfigChange(editorState, newConfig);
+        updateUndoRedoControls();
     }
 
     /**
@@ -1144,10 +1320,12 @@ public class FaceEditorPage extends StatefulView<Activity> implements RequireCom
         if (currentConfig.getStyle() == style) {
             return;
         }
+        pushUndoEntries(editorState, new int[]{editorState.mCurrentIndex});
         BlurConfig newConfig = new BlurConfig(currentConfig);
         newConfig.setStyle(style);
         editorState.mImageEditStates.get(editorState.mCurrentIndex).setBlurConfig(newConfig);
         applyBlurConfigChange(editorState, newConfig);
+        updateUndoRedoControls();
     }
 
     /**
@@ -1168,10 +1346,12 @@ public class FaceEditorPage extends StatefulView<Activity> implements RequireCom
         if (currentConfig.getStrength() == strength) {
             return;
         }
+        pushUndoEntries(editorState, new int[]{editorState.mCurrentIndex});
         BlurConfig newConfig = new BlurConfig(currentConfig);
         newConfig.setStrength(strength);
         editorState.mImageEditStates.get(editorState.mCurrentIndex).setBlurConfig(newConfig);
         applyBlurConfigChange(editorState, newConfig);
+        updateUndoRedoControls();
     }
 
     /**
@@ -1244,8 +1424,9 @@ public class FaceEditorPage extends StatefulView<Activity> implements RequireCom
         EditorState editorState = mEditorState.getValue();
         int total = editorState.mUris.size();
         mSaveResults = new ArrayList<>();
-        showProgressDialog(true, total,
-                activity.getString(R.string.saving_progress, 1, total));
+        mProgressDialog.show(true, total,
+                activity.getString(R.string.saving_progress, 1, total),
+                () -> onPipelineCancelRequested("saveImages"));
         mRxDisposer.add("saveImages", Flowable.range(0, total)
                 .subscribeOn(Schedulers.from(mExecutorService))
                 .map(index -> saveImageTask(editorState, index))
@@ -1253,16 +1434,18 @@ public class FaceEditorPage extends StatefulView<Activity> implements RequireCom
                 .subscribe(
                         saveResult -> {
                             mSaveResults.add(saveResult);
-                            updateProgressDialog(saveResult.mIndex + 1, total,
+                            mProgressDialog.update(saveResult.mIndex + 1, total,
                                     activity.getString(R.string.saving_progress,
                                             saveResult.mIndex + 1, total));
                         },
                         throwable -> {
-                            hideProgressDialog();
+                            mProgressDialog.hide();
+                            updateUndoRedoControls();
                             mLogger.e(TAG, throwable.getMessage(), throwable);
                         },
                         () -> {
-                            hideProgressDialog();
+                            mProgressDialog.hide();
+                            updateUndoRedoControls();
                             updateUnsavedChangesState(editorState);
                             showSaveSummary(activity, total);
                         }
@@ -1401,13 +1584,15 @@ public class FaceEditorPage extends StatefulView<Activity> implements RequireCom
     private void proceedShareImage(Activity activity) {
         EditorState editorState = mEditorState.getValue();
         int index = editorState.mCurrentIndex;
-        showProgressDialog(false, 0, activity.getString(R.string.preparing_share));
+        mProgressDialog.show(false, 0, activity.getString(R.string.preparing_share),
+                () -> onPipelineCancelRequested("shareImage"));
         mRxDisposer.add("shareImage", Single.fromCallable(() ->
                         buildShareFile(editorState, index))
                 .subscribeOn(Schedulers.from(mExecutorService))
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe((file, throwable) -> {
-                    hideProgressDialog();
+                    mProgressDialog.hide();
+                    updateUndoRedoControls();
                     if (throwable != null) {
                         mLogger.e(TAG, throwable.getMessage(), throwable);
                         mLogger.i(TAG, activity.getString(R.string.share_failed));
@@ -1451,6 +1636,11 @@ public class FaceEditorPage extends StatefulView<Activity> implements RequireCom
                 }
             }
         } catch (Exception | OutOfMemoryError e) {
+            if (e instanceof PipelineCancelledException) {
+                // a cancel is a silent abort, never a share failure: rethrow
+                // it unwrapped so the error consumer recognizes it
+                throw (PipelineCancelledException) e;
+            }
             // RxJava rethrows fatal throwables (e.g. OutOfMemoryError) instead of
             // delivering them to the error consumer, wrap it into a runtime exception
             // so it is handled as a share failure
@@ -1498,53 +1688,167 @@ public class FaceEditorPage extends StatefulView<Activity> implements RequireCom
     }
 
     private boolean isWorking() {
-        return mProgressDialog != null && mProgressDialog.isShowing();
+        return mProgressDialog != null && mProgressDialog.isWorking();
     }
 
     /**
-     * @param determinate true to show a determinate progress bar with the given max,
-     *                    false to show an indeterminate one
+     * Cancel click handler of a CHECKPOINT-LESS pipeline dialog (the
+     * preview prepare, the save and the share have no engine checkpoint):
+     * dispose the pipeline, hide the dialog and restore the controls
      */
-    private void showProgressDialog(boolean determinate, int max, String message) {
-        if (mProgressDialog == null) {
-            Activity activity = mNavigator.getActivity();
-            View contentView = activity.getLayoutInflater()
-                    .inflate(R.layout.dialog_face_editor_progress, null);
-            mProgressBar = contentView.findViewById(R.id.progressBar);
-            mTextProgress = contentView.findViewById(R.id.text_progress);
-            mProgressDialog = new AlertDialog.Builder(activity)
-                    .setTitle(R.string.title_blur_face)
-                    .setView(contentView)
-                    .setCancelable(false)
-                    .create();
-            mProgressDialog.show();
-        }
-        mProgressBar.setIndeterminate(!determinate);
-        if (determinate) {
-            mProgressBar.setMax(max);
-            mProgressBar.setProgress(0);
-        }
-        mTextProgress.setText(message);
+    private void onPipelineCancelRequested(String rxKey) {
+        mRxDisposer.dispose(rxKey);
+        mProgressDialog.hide();
+        updateUndoRedoControls();
     }
 
-    private void updateProgressDialog(int progress, int max, String message) {
-        if (mProgressBar != null) {
-            mProgressBar.setIndeterminate(false);
-            mProgressBar.setMax(max);
-            mProgressBar.setProgress(progress);
-        }
-        if (mTextProgress != null) {
-            mTextProgress.setText(message);
+    /**
+     * Push the PRIOR snapshots of the given images onto their undo stacks
+     * as one batch (every entry carries the same fresh batch id, so the
+     * coordinated undo/redo pop of a bulk op finds its siblings) and clear
+     * the redo branch of each affected image (a newly committed edit
+     * invalidates it). Must run BEFORE the edit mutates the image states.
+     */
+    private void pushUndoEntries(EditorState editorState, List<Integer> affectedIndexes) {
+        int batchId = ++editorState.mNextBatchId;
+        for (int index : affectedIndexes) {
+            ImageEditEntry entry = new ImageEditEntry(batchId,
+                    editorState.mImageEditStates.get(index).snapshot());
+            UndoRedoStacks<ImageEditEntry> stacks =
+                    editorState.mUndoRedoStacks.get(index);
+            stacks.pushUndo(entry);
+            stacks.clearRedo();
         }
     }
 
-    private void hideProgressDialog() {
-        if (mProgressDialog != null && mProgressDialog.isShowing()) {
-            mProgressDialog.dismiss();
+    private void pushUndoEntries(EditorState editorState, int[] affectedIndexes) {
+        ArrayList<Integer> indexes = new ArrayList<>(affectedIndexes.length);
+        for (int index : affectedIndexes) {
+            indexes.add(index);
         }
-        mProgressDialog = null;
-        mProgressBar = null;
-        mTextProgress = null;
+        pushUndoEntries(editorState, indexes);
+    }
+
+    /**
+     * Undo the newest edit of the CURRENT image: pop its entry (plus the
+     * sibling entries of the same batch from the other affected images'
+     * stacks — a bulk op pushed one entry per image under one id) and
+     * restore the popped snapshots. The restore runs through the editor
+     * state emission: the existing composite/rebuild display path re-renders
+     * the current image (no re-detection, no re-inference).
+     */
+    private void undoImageEdit() {
+        if (isWorking()) {
+            return;
+        }
+        EditorState editorState = mEditorState.getValue();
+        if (editorState == null
+                || editorState.mCurrentIndex >= editorState.mUndoRedoStacks.size()) {
+            return;
+        }
+        popAndRestoreBatch(editorState, true);
+    }
+
+    /**
+     * Redo the newest undone edit of the CURRENT image, the exact mirror of
+     * {@link #undoImageEdit()} over the redo stacks
+     */
+    private void redoImageEdit() {
+        if (isWorking()) {
+            return;
+        }
+        EditorState editorState = mEditorState.getValue();
+        if (editorState == null
+                || editorState.mCurrentIndex >= editorState.mUndoRedoStacks.size()) {
+            return;
+        }
+        popAndRestoreBatch(editorState, false);
+    }
+
+    /**
+     * Pop the newest undo/redo entry of the current image (plus the sibling
+     * entries of the same batch from the other images' stacks) and restore
+     * the popped snapshots. The displaced state of every affected image is
+     * captured FIRST and pushed to the opposite stack under the same batch
+     * id, so the redo/undo of this revert pops symmetrically. The restore
+     * installs the popped snapshots wholesale (each snapshot is a deep copy
+     * owned solely by its entry after the pop).
+     *
+     * @param undo true to pop the undo stack, false to pop the redo stack
+     */
+    private void popAndRestoreBatch(EditorState editorState, boolean undo) {
+        UndoRedoStacks<ImageEditEntry> currentStacks =
+                editorState.mUndoRedoStacks.get(editorState.mCurrentIndex);
+        ImageEditEntry popped = undo ? currentStacks.popUndo()
+                : currentStacks.popRedo();
+        if (popped == null) {
+            return;
+        }
+        // collect the same batch's sibling entries from the other images'
+        // stacks (an entry sits on top when its batch is the image's newest
+        // committed edit — the strictly chronological per-image order), the
+        // displaced states are captured before anything is restored
+        ArrayList<Integer> affectedIndexes = new ArrayList<>();
+        ArrayList<ImageEditState> restoredStates = new ArrayList<>();
+        affectedIndexes.add(editorState.mCurrentIndex);
+        restoredStates.add(popped.mSnapshot);
+        for (int index = 0; index < editorState.mImageEditStates.size(); index++) {
+            if (index == editorState.mCurrentIndex) {
+                continue;
+            }
+            UndoRedoStacks<ImageEditEntry> stacks =
+                    editorState.mUndoRedoStacks.get(index);
+            ImageEditEntry sibling = undo ? stacks.peekUndo() : stacks.peekRedo();
+            if (sibling == null || sibling.mBatchId != popped.mBatchId) {
+                continue;
+            }
+            if (undo) {
+                stacks.popUndo();
+            } else {
+                stacks.popRedo();
+            }
+            affectedIndexes.add(index);
+            restoredStates.add(sibling.mSnapshot);
+        }
+        // the displaced state of every affected image becomes the opposite
+        // stack's entry (under the same batch id, so this revert's own
+        // undo/redo pops symmetrically)
+        for (int i = 0; i < affectedIndexes.size(); i++) {
+            ImageEditEntry displaced = new ImageEditEntry(popped.mBatchId,
+                    editorState.mImageEditStates.get(affectedIndexes.get(i)).snapshot());
+            UndoRedoStacks<ImageEditEntry> stacks =
+                    editorState.mUndoRedoStacks.get(affectedIndexes.get(i));
+            if (undo) {
+                stacks.pushRedo(displaced);
+            } else {
+                stacks.pushUndo(displaced);
+            }
+        }
+        for (int i = 0; i < affectedIndexes.size(); i++) {
+            editorState.mImageEditStates.set(affectedIndexes.get(i),
+                    restoredStates.get(i));
+        }
+        editorState.mHasUnsavedChanges = true;
+        mEditorState.onNext(editorState);
+        updateUndoRedoControls();
+    }
+
+    /**
+     * Reflect the CURRENT image's stacks in the undo/redo buttons, disabled
+     * while a pipeline runs behind the busy-guard
+     */
+    private void updateUndoRedoControls() {
+        if (mButtonUndo == null || mButtonRedo == null) {
+            return;
+        }
+        EditorState editorState = mEditorState.getValue();
+        UndoRedoStacks<ImageEditEntry> stacks = editorState == null
+                || editorState.mCurrentIndex >= editorState.mUndoRedoStacks.size()
+                ? null
+                : editorState.mUndoRedoStacks.get(editorState.mCurrentIndex);
+        boolean working = isWorking();
+        mButtonUndo.setEnabled(stacks != null && stacks.canUndo() && !working);
+        mButtonRedo.setEnabled(stacks != null && stacks.canRedo() && !working);
     }
 
     private void recyclePreviewCache() {

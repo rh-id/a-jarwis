@@ -124,7 +124,7 @@ public class FaceEngineTest {
                     openRawResource(R.raw.abbas_kiarostami_0001)) {
                 bitmap = BitmapFactory.decodeStream(in);
             }
-            List<Rect> rectList = mFaceEngine.detectFace(bitmap);
+            List<Rect> rectList = mFaceEngine.detectFace(bitmap, () -> false);
             assertEquals(1, rectList.size());
         } finally {
             if (bitmap != null) {
@@ -200,14 +200,14 @@ public class FaceEngineTest {
                     openRawResource(R.raw.abel_pacheco_0001)) {
                 face1 = BitmapFactory.decodeStream(in);
             }
-            List<Rect> face1List = mFaceEngine.detectFace(face1);
+            List<Rect> face1List = mFaceEngine.detectFace(face1, () -> false);
             assertEquals(1, face1List.size());
 
             try (InputStream in = context.getResources().
                     openRawResource(R.raw.abel_pacheco_0002)) {
                 face2 = BitmapFactory.decodeStream(in);
             }
-            List<Rect> face2List = mFaceEngine.detectFace(face2);
+            List<Rect> face2List = mFaceEngine.detectFace(face2, () -> false);
             assertEquals(1, face2List.size());
 
             List<Rect> faceSimilar = mFaceEngine.searchFace(face1, face2);
@@ -247,14 +247,14 @@ public class FaceEngineTest {
                     openRawResource(R.raw.abel_pacheco_0001)) {
                 face1 = BitmapFactory.decodeStream(in);
             }
-            List<Rect> face1List = mFaceEngine.detectFace(face1);
+            List<Rect> face1List = mFaceEngine.detectFace(face1, () -> false);
             assertEquals(1, face1List.size());
 
             try (InputStream in = context.getResources().
                     openRawResource(R.raw.abbas_kiarostami_0001)) {
                 face2 = BitmapFactory.decodeStream(in);
             }
-            List<Rect> face2List = mFaceEngine.detectFace(face2);
+            List<Rect> face2List = mFaceEngine.detectFace(face2, () -> false);
             assertEquals(1, face2List.size());
 
             List<Rect> faceSimilar = mFaceEngine.searchFace(face1, face2);
@@ -283,20 +283,20 @@ public class FaceEngineTest {
                     openRawResource(R.raw.abel_pacheco_0001)) {
                 face1 = BitmapFactory.decodeStream(in);
             }
-            face1List = mFaceEngine.detectFaceRaw(face1);
+            face1List = mFaceEngine.detectFaceRaw(face1, () -> false);
             assertEquals(1, face1List.rows());
 
             try (InputStream in = context.getResources().
                     openRawResource(R.raw.abel_pacheco_0002)) {
                 face2 = BitmapFactory.decodeStream(in);
             }
-            face2List = mFaceEngine.detectFaceRaw(face2);
+            face2List = mFaceEngine.detectFaceRaw(face2, () -> false);
             assertEquals(1, face2List.rows());
 
             face1Row = face1List.row(0);
             face2Row = face2List.row(0);
             boolean faceSimilar = mFaceEngine.isFaceSimilar(face1, face2,
-                    face1Row, face2Row);
+                    face1Row, face2Row, () -> false);
             assertTrue(faceSimilar);
         } finally {
             // detectFaceRaw documents a caller-owned result — release it like any Mat
@@ -339,14 +339,14 @@ public class FaceEngineTest {
                         openRawResource(R.raw.abbas_kiarostami_0001)) {
                     bitmap = BitmapFactory.decodeStream(in);
                 }
-                List<Rect> rectList = mFaceEngine.detectFace(bitmap);
+                List<Rect> rectList = mFaceEngine.detectFace(bitmap, () -> false);
                 assertEquals(1, rectList.size());
                 censored = mFaceEngine.blurFacesAt(bitmap, rectList,
                         new BlurConfig(BlurConfig.SHAPE_SQUARE,
                                 BlurConfig.STRENGTH_MAX, style));
                 assertTrue("the " + styleName(style) + " censored bitmap must not "
                                 + "retain a detectable face",
-                        mFaceEngine.detectFace(censored).isEmpty());
+                        mFaceEngine.detectFace(censored, () -> false).isEmpty());
             } finally {
                 if (censored != null) {
                     censored.recycle();
@@ -386,7 +386,7 @@ public class FaceEngineTest {
                     openRawResource(R.raw.abbas_kiarostami_0001)) {
                 fixture = BitmapFactory.decodeStream(in);
             }
-            List<Rect> rectList = mFaceEngine.detectFace(fixture);
+            List<Rect> rectList = mFaceEngine.detectFace(fixture, () -> false);
             assertEquals(1, rectList.size());
             Rect faceRect = rectList.get(0);
             crop = Bitmap.createBitmap(fixture, faceRect.left, faceRect.top,

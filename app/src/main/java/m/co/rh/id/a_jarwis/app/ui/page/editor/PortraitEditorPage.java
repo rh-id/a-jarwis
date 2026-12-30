@@ -27,6 +27,7 @@ import com.google.android.material.slider.Slider;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.ObjectInputStream;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -48,6 +49,7 @@ import m.co.rh.id.a_jarwis.app.ui.component.IdPhotoGeometry;
 import m.co.rh.id.a_jarwis.app.ui.component.IdPhotoGuideOverlay;
 import m.co.rh.id.a_jarwis.app.ui.component.IdPhotoPresets;
 import m.co.rh.id.a_jarwis.app.ui.component.IdPhotoSheetWriter;
+import m.co.rh.id.a_jarwis.app.ui.component.UndoRedoStacks;
 import m.co.rh.id.a_jarwis.app.ui.page.common.ModelDownloadDialog;
 import m.co.rh.id.a_jarwis.app.ui.page.nav.param.SelectedChoice;
 import m.co.rh.id.a_jarwis.app.ui.page.nav.param.UriList;
@@ -62,6 +64,7 @@ import m.co.rh.id.a_jarwis.base.util.UiUtils;
 import m.co.rh.id.a_jarwis.ml_engine.model.BackgroundSpec;
 import m.co.rh.id.a_jarwis.ml_engine.model.BlurConfig;
 import m.co.rh.id.a_jarwis.ml_engine.model.FaceLandmarks;
+import m.co.rh.id.a_jarwis.ml_engine.model.PipelineCancelledException;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.FaceEngine;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.PersonSegEngine;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.PersonSegMask;
@@ -150,6 +153,29 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         private int mCurrentIndex;
         private ArrayList<ImageEditState> mImageEditStates;
         private boolean mHasUnsavedChanges;
+        /**
+         * Per-image undo/redo stacks (one holder per image, aligned with
+         * mImageEditStates), persisted so undo/redo survives a process
+         * death. Every entry is the PRIOR snapshot of that image's edit
+         * state (mode, strength, style, background spec, ID photo config —
+         * the whole config the recomposite consumes)
+         */
+        private ArrayList<UndoRedoStacks<ImageEditState>> mUndoRedoStacks;
+
+        private void readObject(ObjectInputStream in) throws IOException,
+                ClassNotFoundException {
+            in.defaultReadObject();
+            if (mUndoRedoStacks == null) {
+                // a snapshot saved before the undo/redo stacks existed (Java
+                // deserialization does not run the field initializer)
+                mUndoRedoStacks = new ArrayList<>();
+                int imageCount = mImageEditStates == null
+                        ? 0 : mImageEditStates.size();
+                for (int i = 0; i < imageCount; i++) {
+                    mUndoRedoStacks.add(new UndoRedoStacks<>());
+                }
+            }
+        }
     }
 
     /**
@@ -278,6 +304,37 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
 
         private void setCustomSizeMm(int[] customSizeMm) {
             mCustomSizeMm = customSizeMm;
+        }
+
+        /**
+         * @return a deep copy of this edit state, the spec value object and
+         * the float/int arrays are copied too (the live state replaces or
+         * mutates them between edits)
+         */
+        private ImageEditState snapshot() {
+            ImageEditState snapshot = new ImageEditState();
+            snapshot.mHasPerson = mHasPerson;
+            snapshot.mMode = mMode;
+            snapshot.mStrength = mStrength;
+            snapshot.mStyle = mStyle;
+            if (mBackgroundSpec != null) {
+                snapshot.mBackgroundSpec = new BackgroundSpec(mBackgroundSpec);
+            }
+            snapshot.mIdPhotoEnabled = mIdPhotoEnabled;
+            if (mCropRect != null) {
+                snapshot.mCropRect = new float[]{mCropRect[0], mCropRect[1],
+                        mCropRect[2], mCropRect[3]};
+            }
+            if (mLandmarks != null) {
+                snapshot.mLandmarks = new float[mLandmarks.length];
+                System.arraycopy(mLandmarks, 0, snapshot.mLandmarks, 0,
+                        mLandmarks.length);
+            }
+            if (mCustomSizeMm != null) {
+                snapshot.mCustomSizeMm = new int[]{mCustomSizeMm[0],
+                        mCustomSizeMm[1]};
+            }
+            return snapshot;
         }
     }
 
@@ -462,6 +519,8 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
      * 4x6 inch PDF sheet and shares it
      */
     private transient MaterialButton mButtonIdPhotoPrintSheet;
+    private transient MaterialButton mButtonUndo;
+    private transient MaterialButton mButtonRedo;
     /**
      * The crop/landmark guide overlay drawn over the preview while the ID
      * mode is enabled
@@ -638,6 +697,10 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
             }
         });
         mTextNoPerson = rootView.findViewById(R.id.text_no_person);
+        mButtonUndo = rootView.findViewById(R.id.button_undo);
+        mButtonUndo.setOnClickListener(this);
+        mButtonRedo = rootView.findViewById(R.id.button_redo);
+        mButtonRedo.setOnClickListener(this);
         View saveButton = rootView.findViewById(R.id.button_save);
         saveButton.setOnClickListener(this);
         View shareButton = rootView.findViewById(R.id.button_share);
@@ -788,6 +851,8 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         mButtonIdPhotoSizeCustom = null;
         mTextIdPhotoWarning = null;
         mButtonIdPhotoPrintSheet = null;
+        mButtonUndo = null;
+        mButtonRedo = null;
         // the overlay holds no native resources, its
         // onDetachedFromWindow cancels the pending hold callbacks
         mIdPhotoGuideOverlay = null;
@@ -812,6 +877,10 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
             switchImage(-1);
         } else if (id == R.id.button_next_image) {
             switchImage(1);
+        } else if (id == R.id.button_undo) {
+            undoImageEdit();
+        } else if (id == R.id.button_redo) {
+            redoImageEdit();
         } else if (id == R.id.button_save) {
             saveImages();
         } else if (id == R.id.button_share) {
@@ -875,11 +944,13 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         EditorState editorState = new EditorState();
         editorState.mUris = new ArrayList<>();
         editorState.mImageEditStates = new ArrayList<>();
+        editorState.mUndoRedoStacks = new ArrayList<>();
         if (mNavRoute != null && mNavRoute.getRouteArgs() instanceof UriList) {
             editorState.mUris.addAll(((UriList) mNavRoute.getRouteArgs()).getUris());
         }
         for (int i = 0; i < editorState.mUris.size(); i++) {
             editorState.mImageEditStates.add(new ImageEditState());
+            editorState.mUndoRedoStacks.add(new UndoRedoStacks<>());
         }
         return editorState;
     }
@@ -888,6 +959,7 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         Activity activity = mNavigator.getActivity();
         updatePager(activity, editorState);
         updateModeControls(editorState);
+        updateUndoRedoControls();
         if (mIsSegmenting) {
             // the segmentation pipeline shows the progress dialog and the image
             // is displayed when it finishes
@@ -957,9 +1029,13 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         int total = pendingIndexes.size();
         mIsSegmenting = true;
         mSegmentationProgressCount = 0;
+        // the segmentation is a checkpoint-less decode + inference pipeline
+        // (the PersonSegEngine facade carries no CancelledCheck), the dialog
+        // cancel DISPOSES it (the in-flight task's delivery is cut)
         mProgressDialog.show(true, total,
                 activity.getString(R.string.detecting_people_progress,
-                        mSegmentationProgressCount, total));
+                        mSegmentationProgressCount, total),
+                () -> onSegmentationCancelRequested());
         mRxDisposer.add("startSegmentation", Flowable.fromIterable(pendingIndexes)
                 .subscribeOn(Schedulers.from(mExecutorService))
                 .map(index -> segmentImageTask(editorState, index))
@@ -975,6 +1051,7 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
                         throwable -> {
                             mIsSegmenting = false;
                             mProgressDialog.hide();
+                            updateUndoRedoControls();
                             // a catastrophic scheduler error must not leave a blank editor,
                             // the remaining images keep their states untouched
                             displayCurrentImage(mEditorState.getValue());
@@ -984,8 +1061,40 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
                             mIsSegmenting = false;
                             mProgressDialog.hide();
                             displayCurrentImage(mEditorState.getValue());
+                            updateUndoRedoControls();
                         }
                 ));
+    }
+
+    /**
+     * Cancel click handler of the CHECKPOINT-LESS segmentation dialog:
+     * dispose the running segmentation, reset the segmentation gate (the
+     * display stays blocked by it otherwise, the cancelled delivery would
+     * never clear it) and hide the dialog. The pending images stay
+     * un-segmented — a later display pass re-segments them, no auto-restart
+     * runs here so the cancel actually cancels.
+     */
+    private void onSegmentationCancelRequested() {
+        mRxDisposer.dispose("startSegmentation");
+        mIsSegmenting = false;
+        mProgressDialog.hide();
+        updateModeControls(mEditorState.getValue());
+        updateUndoRedoControls();
+    }
+
+    /**
+     * Cancel click handler of a CHECKPOINT-LESS pipeline dialog (the
+     * composite, the landmark detection, the background photo copy, the
+     * print sheet, the save and the share have no engine checkpoint):
+     * dispose the pipeline, hide the dialog and re-reflect the mode
+     * controls (the chips revert to the committed spec, the rejected-tap
+     * pattern)
+     */
+    private void onPipelineCancelRequested(String rxKey) {
+        mRxDisposer.dispose(rxKey);
+        mProgressDialog.hide();
+        updateModeControls(mEditorState.getValue());
+        updateUndoRedoControls();
     }
 
     /**
@@ -1054,13 +1163,18 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
     private void prepareResult(EditorState editorState, int index, int mode,
                                int strength, int style) {
         Activity activity = mNavigator.getActivity();
-        mProgressDialog.show(false, 0, activity.getString(R.string.loading_image));
+        // the composite is checkpoint-less (the mask is engine-cached by the
+        // image index, the composite is a pure run), the dialog cancel
+        // DISPOSES it and the previous display stays
+        mProgressDialog.show(false, 0, activity.getString(R.string.loading_image),
+                () -> onPipelineCancelRequested("prepareResult"));
         mRxDisposer.add("prepareResult", Single.fromCallable(() ->
                         buildResult(editorState, index, mode, strength, style))
                 .subscribeOn(Schedulers.from(mExecutorService))
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe((resultCache, throwable) -> {
                     mProgressDialog.hide();
+                    updateUndoRedoControls();
                     if (throwable != null) {
                         mLogger.e(TAG, throwable.getMessage(), throwable);
                         return;
@@ -1231,6 +1345,100 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         } else {
             mTextNoPerson.setVisibility(View.GONE);
         }
+    }
+
+    /**
+     * Push the PRIOR snapshot of the given image onto its undo stack and
+     * clear its redo branch (a newly committed edit invalidates it). Must
+     * run BEFORE the edit mutates the image state.
+     */
+    private void pushUndoSnapshot(EditorState editorState, int index) {
+        UndoRedoStacks<ImageEditState> stacks =
+                editorState.mUndoRedoStacks.get(index);
+        stacks.pushUndo(editorState.mImageEditStates.get(index).snapshot());
+        stacks.clearRedo();
+    }
+
+    /**
+     * Undo the newest config change of the CURRENT image: pop its prior
+     * snapshot and restore it. The restore runs through the editor state
+     * emission: the existing recomposite display path rebuilds the preview
+     * with the engine-cached mask (no re-inference).
+     */
+    private void undoImageEdit() {
+        if (mProgressDialog.isWorking()) {
+            return;
+        }
+        EditorState editorState = mEditorState.getValue();
+        if (editorState == null
+                || editorState.mCurrentIndex >= editorState.mUndoRedoStacks.size()) {
+            return;
+        }
+        popAndRestoreSnapshot(editorState, true);
+    }
+
+    /**
+     * Redo the newest undone config change of the CURRENT image, the exact
+     * mirror of {@link #undoImageEdit()} over the redo stack
+     */
+    private void redoImageEdit() {
+        if (mProgressDialog.isWorking()) {
+            return;
+        }
+        EditorState editorState = mEditorState.getValue();
+        if (editorState == null
+                || editorState.mCurrentIndex >= editorState.mUndoRedoStacks.size()) {
+            return;
+        }
+        popAndRestoreSnapshot(editorState, false);
+    }
+
+    /**
+     * Pop the newest undo/redo snapshot of the current image and restore it:
+     * the displaced state is captured FIRST and pushed to the opposite stack
+     * (so the redo/undo of this revert pops symmetrically), then the popped
+     * snapshot is installed wholesale (it is a deep copy owned solely by its
+     * entry after the pop) and the state emission triggers the existing
+     * recomposite display path.
+     *
+     * @param undo true to pop the undo stack, false to pop the redo stack
+     */
+    private void popAndRestoreSnapshot(EditorState editorState, boolean undo) {
+        UndoRedoStacks<ImageEditState> stacks =
+                editorState.mUndoRedoStacks.get(editorState.mCurrentIndex);
+        ImageEditState popped = undo ? stacks.popUndo() : stacks.popRedo();
+        if (popped == null) {
+            return;
+        }
+        ImageEditState displaced =
+                editorState.mImageEditStates.get(editorState.mCurrentIndex).snapshot();
+        if (undo) {
+            stacks.pushRedo(displaced);
+        } else {
+            stacks.pushUndo(displaced);
+        }
+        editorState.mImageEditStates.set(editorState.mCurrentIndex, popped);
+        editorState.mHasUnsavedChanges = true;
+        mEditorState.onNext(editorState);
+        updateUndoRedoControls();
+    }
+
+    /**
+     * Reflect the CURRENT image's stacks in the undo/redo buttons, disabled
+     * while a pipeline runs behind the busy-guard
+     */
+    private void updateUndoRedoControls() {
+        if (mButtonUndo == null || mButtonRedo == null) {
+            return;
+        }
+        EditorState editorState = mEditorState.getValue();
+        UndoRedoStacks<ImageEditState> stacks = editorState == null
+                || editorState.mCurrentIndex >= editorState.mUndoRedoStacks.size()
+                ? null
+                : editorState.mUndoRedoStacks.get(editorState.mCurrentIndex);
+        boolean working = mProgressDialog.isWorking();
+        mButtonUndo.setEnabled(stacks != null && stacks.canUndo() && !working);
+        mButtonRedo.setEnabled(stacks != null && stacks.canRedo() && !working);
     }
 
     private void switchImage(int direction) {
@@ -1414,9 +1622,11 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         if (getImageMode(editorState, index) == mode) {
             return;
         }
+        pushUndoSnapshot(editorState, index);
         editorState.mImageEditStates.get(index).setMode(mode);
         editorState.mHasUnsavedChanges = true;
         mEditorState.onNext(editorState);
+        updateUndoRedoControls();
     }
 
     /**
@@ -1436,9 +1646,11 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         if (getImageStrength(editorState, index) == strength) {
             return;
         }
+        pushUndoSnapshot(editorState, index);
         editorState.mImageEditStates.get(index).setStrength(strength);
         editorState.mHasUnsavedChanges = true;
         mEditorState.onNext(editorState);
+        updateUndoRedoControls();
     }
 
     /**
@@ -1458,9 +1670,11 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         if (getImageStyle(editorState, index) == style) {
             return;
         }
+        pushUndoSnapshot(editorState, index);
         editorState.mImageEditStates.get(index).setStyle(style);
         editorState.mHasUnsavedChanges = true;
         mEditorState.onNext(editorState);
+        updateUndoRedoControls();
     }
 
     /**
@@ -1786,9 +2000,11 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
             updateModeControls(editorState);
             return;
         }
+        pushUndoSnapshot(editorState, index);
         editorState.mImageEditStates.get(index).setBackgroundSpec(spec);
         editorState.mHasUnsavedChanges = true;
         mEditorState.onNext(editorState);
+        updateUndoRedoControls();
     }
 
     private void toggleBackgroundShadow() {
@@ -2065,7 +2281,8 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
             return;
         }
         mProgressDialog.show(false, 0,
-                activity.getString(R.string.loading_image));
+                activity.getString(R.string.loading_image),
+                () -> onPipelineCancelRequested("pickBackgroundPhoto"));
         mRxDisposer.add("pickBackgroundPhoto", Single.fromCallable(() ->
                         mFileHelper.copySourceToTempFile(
                                 BACKGROUND_PHOTO_PREFIX
@@ -2075,6 +2292,7 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe((copiedFile, throwable) -> {
                     mProgressDialog.hide();
+                    updateUndoRedoControls();
                     if (mIsUpdatingModeControls) {
                         return;
                     }
@@ -2109,6 +2327,7 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         BackgroundSpec spec = new BackgroundSpec(
                 Uri.fromFile(copiedFile).toString());
         spec.setShadow(getBackgroundSpec(editorState, index).isShadow());
+        pushUndoSnapshot(editorState, index);
         editorState.mImageEditStates.get(index).setBackgroundSpec(spec);
         editorState.mHasUnsavedChanges = true;
         if (mSessionSourceFiles == null) {
@@ -2118,6 +2337,7 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         }
         mSessionSourceFiles.add(copiedFile);
         mEditorState.onNext(editorState);
+        updateUndoRedoControls();
     }
 
     // ID photo mode (pas-foto, issue #35), remove mode only
@@ -2244,9 +2464,11 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         if (!enable) {
             ImageEditState imageEditState =
                     editorState.mImageEditStates.get(editorState.mCurrentIndex);
+            pushUndoSnapshot(editorState, editorState.mCurrentIndex);
             imageEditState.setIdPhotoEnabled(false);
             editorState.mHasUnsavedChanges = true;
             mEditorState.onNext(editorState);
+            updateUndoRedoControls();
             return;
         }
         // the lazy YuNet gate: prompt the FACE_DETECT model download (the
@@ -2257,8 +2479,12 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
             return;
         }
         Activity activity = mNavigator.getActivity();
+        // the landmark detection is a checkpoint-less decode + YuNet run,
+        // the dialog cancel DISPOSES it (the in-flight task's delivery is
+        // cut, the ID mode stays off)
         mProgressDialog.show(false, 0,
-                activity.getString(R.string.detecting_subject_progress));
+                activity.getString(R.string.detecting_subject_progress),
+                () -> onPipelineCancelRequested("idPhotoEnable"));
         int index = editorState.mCurrentIndex;
         mRxDisposer.add("idPhotoEnable", Single.fromCallable(() -> {
                     Uri uri = Uri.parse(editorState.mUris.get(index));
@@ -2277,6 +2503,7 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe((landmarks, throwable) -> {
                     mProgressDialog.hide();
+                    updateUndoRedoControls();
                     if (mIsUpdatingModeControls) {
                         return;
                     }
@@ -2366,6 +2593,7 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
                                             float[] landmarks) {
         ImageEditState imageEditState =
                 editorState.mImageEditStates.get(index);
+        pushUndoSnapshot(editorState, index);
         int[] sizeMm = resolveIdPhotoSizeMm(editorState, index);
         float aspectRatio = (float) sizeMm[0] / (float) sizeMm[1];
         imageEditState.setLandmarks(landmarks);
@@ -2394,6 +2622,7 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         }
         editorState.mHasUnsavedChanges = true;
         mEditorState.onNext(editorState);
+        updateUndoRedoControls();
     }
 
     /**
@@ -2443,6 +2672,7 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         int index = editorState.mCurrentIndex;
         ImageEditState imageEditState =
                 editorState.mImageEditStates.get(index);
+        pushUndoSnapshot(editorState, index);
         float aspectRatio = preset.getAspectRatio();
         float[] landmarks = getLandmarks(editorState, index);
         if (landmarks != null && landmarks.length >= 14) {
@@ -2470,6 +2700,7 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         imageEditState.setBackgroundSpec(
                 new BackgroundSpec(preset.getDefaultBackgroundSpec()));
         mEditorState.onNext(editorState);
+        updateUndoRedoControls();
     }
 
     /**
@@ -2509,6 +2740,7 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
                         int index = editorState.mCurrentIndex;
                         ImageEditState imageEditState =
                                 editorState.mImageEditStates.get(index);
+                        pushUndoSnapshot(editorState, index);
                         float aspectRatio = (float) widthMm / (float) heightMm;
                         float[] landmarks = getLandmarks(editorState, index);
                         if (landmarks != null && landmarks.length >= 14) {
@@ -2534,6 +2766,7 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
                                 new int[]{widthMm, heightMm});
                         editorState.mHasUnsavedChanges = true;
                         mEditorState.onNext(editorState);
+                        updateUndoRedoControls();
                     }
 
                     @Override
@@ -2559,10 +2792,12 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         if (editorState == null) {
             return;
         }
+        pushUndoSnapshot(editorState, editorState.mCurrentIndex);
         editorState.mImageEditStates.get(editorState.mCurrentIndex)
                 .setCropRect(cropRect);
         editorState.mHasUnsavedChanges = true;
         mEditorState.onNext(editorState);
+        updateUndoRedoControls();
     }
 
     /**
@@ -2585,14 +2820,18 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
             return;
         }
         Activity activity = mNavigator.getActivity();
+        // the sheet build is a checkpoint-less decode + composite + PDF write
+        // pipeline, the dialog cancel DISPOSES it
         mProgressDialog.show(false, 0,
-                activity.getString(R.string.id_photo_preparing_sheet));
+                activity.getString(R.string.id_photo_preparing_sheet),
+                () -> onPipelineCancelRequested("printIdPhotoSheet"));
         mRxDisposer.add("printIdPhotoSheet", Single.fromCallable(() ->
                         buildIdPhotoSheet(editorState, index))
                 .subscribeOn(Schedulers.from(mExecutorService))
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe((sheetFile, throwable) -> {
                     mProgressDialog.hide();
+                    updateUndoRedoControls();
                     if (throwable != null) {
                         mLogger.e(TAG, throwable.getMessage(), throwable);
                         Toast.makeText(activity,
@@ -2814,8 +3053,11 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         EditorState editorState = mEditorState.getValue();
         int total = editorState.mUris.size();
         mSaveResults = new ArrayList<>();
+        // the save is a checkpoint-less decode + full resolution mask +
+        // insert pipeline, the dialog cancel DISPOSES it
         mProgressDialog.show(true, total,
-                activity.getString(R.string.saving_progress, 1, total));
+                activity.getString(R.string.saving_progress, 1, total),
+                () -> onPipelineCancelRequested("saveImages"));
         mRxDisposer.add("saveImages", Flowable.range(0, total)
                 .subscribeOn(Schedulers.from(mExecutorService))
                 .map(index -> saveImageTask(editorState, index))
@@ -2829,10 +3071,12 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
                         },
                         throwable -> {
                             mProgressDialog.hide();
+                            updateUndoRedoControls();
                             mLogger.e(TAG, throwable.getMessage(), throwable);
                         },
                         () -> {
                             mProgressDialog.hide();
+                            updateUndoRedoControls();
                             updateUnsavedChangesState(editorState);
                             showSaveSummary(activity, total);
                         }
@@ -3037,13 +3281,15 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
         boolean idEnabled = getImageMode(editorState, index) == MODE_REMOVE_BACKGROUND
                 && isIdPhotoEnabled(editorState, index);
         boolean isPng = !idEnabled && isTransparentRemoveMode(editorState, index);
-        mProgressDialog.show(false, 0, activity.getString(R.string.preparing_share));
+        mProgressDialog.show(false, 0, activity.getString(R.string.preparing_share),
+                () -> onPipelineCancelRequested("shareImage"));
         mRxDisposer.add("shareImage", Single.fromCallable(() ->
                         buildShareFile(editorState, index))
                 .subscribeOn(Schedulers.from(mExecutorService))
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe((file, throwable) -> {
                     mProgressDialog.hide();
+                    updateUndoRedoControls();
                     if (throwable != null) {
                         mLogger.e(TAG, throwable.getMessage(), throwable);
                         mLogger.i(TAG, activity.getString(R.string.share_failed));
@@ -3147,6 +3393,11 @@ public class PortraitEditorPage extends StatefulView<Activity> implements Requir
                 }
             }
         } catch (Exception | OutOfMemoryError e) {
+            if (e instanceof PipelineCancelledException) {
+                // a cancel is a silent abort, never a share failure: rethrow
+                // it unwrapped so the error consumer recognizes it
+                throw (PipelineCancelledException) e;
+            }
             // RxJava rethrows fatal throwables (e.g. OutOfMemoryError) instead of
             // delivering them to the error consumer, wrap it into a runtime exception
             // so it is handled as a share failure

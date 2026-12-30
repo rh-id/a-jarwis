@@ -22,11 +22,13 @@ import androidx.appcompat.widget.AppCompatTextView;
 import androidx.core.content.ContextCompat;
 
 import com.google.android.material.appbar.MaterialToolbar;
+import com.google.android.material.button.MaterialButton;
 import com.google.android.material.color.MaterialColors;
 import com.google.android.material.slider.Slider;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.ObjectInputStream;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -44,6 +46,7 @@ import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import m.co.rh.id.a_jarwis.R;
 import m.co.rh.id.a_jarwis.app.ui.component.EditorProgressDialog;
+import m.co.rh.id.a_jarwis.app.ui.component.UndoRedoStacks;
 import m.co.rh.id.a_jarwis.app.ui.page.nav.param.UriList;
 import m.co.rh.id.a_jarwis.base.provider.IStatefulViewProvider;
 import m.co.rh.id.a_jarwis.base.provider.component.helper.FileHelper;
@@ -53,6 +56,7 @@ import m.co.rh.id.a_jarwis.base.rx.RxDisposer;
 import m.co.rh.id.a_jarwis.base.ui.component.ZoomPanController;
 import m.co.rh.id.a_jarwis.base.util.UiUtils;
 import m.co.rh.id.a_jarwis.ml_engine.model.PhotoFilterConfig;
+import m.co.rh.id.a_jarwis.ml_engine.model.PipelineCancelledException;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.PhotoFiltersEngine;
 import m.co.rh.id.a_jarwis.settings.provider.component.SettingsSharedPreferences;
 import m.co.rh.id.alogger.ILogger;
@@ -134,6 +138,23 @@ public class PhotoFilterEditorPage extends StatefulView<Activity> implements Req
          */
         private PhotoFilterConfig mFilterConfig;
         private boolean mHasUnsavedChanges;
+        /**
+         * Undo/redo stacks of the filter config, persisted so undo/redo
+         * survives a process death. Every entry is the PRIOR config snapshot
+         * of the committed edit (this editor edits a single image, so one
+         * stack pair covers its whole edit history)
+         */
+        private UndoRedoStacks<PhotoFilterConfig> mUndoRedoStacks = new UndoRedoStacks<>();
+
+        private void readObject(ObjectInputStream in) throws IOException,
+                ClassNotFoundException {
+            in.defaultReadObject();
+            if (mUndoRedoStacks == null) {
+                // a snapshot saved before the undo/redo stacks existed (Java
+                // deserialization does not run the field initializer)
+                mUndoRedoStacks = new UndoRedoStacks<>();
+            }
+        }
     }
 
     /**
@@ -187,6 +208,8 @@ public class PhotoFilterEditorPage extends StatefulView<Activity> implements Req
     private transient ZoomPanController mZoomPanController;
     private transient LinearLayout mContainerFilterTiles;
     private transient Slider mSliderFilterStrength;
+    private transient MaterialButton mButtonUndo;
+    private transient MaterialButton mButtonRedo;
     /**
      * Unobtrusive inline progress of the recomposite pipeline, the photo
      * module effects run WITHOUT the modal busy-guard dialog (a slider drag
@@ -319,6 +342,10 @@ public class PhotoFilterEditorPage extends StatefulView<Activity> implements Req
                 changeFilterStrength(Math.round(slider.getValue()));
             }
         });
+        mButtonUndo = rootView.findViewById(R.id.button_undo);
+        mButtonUndo.setOnClickListener(this);
+        mButtonRedo = rootView.findViewById(R.id.button_redo);
+        mButtonRedo.setOnClickListener(this);
         View saveButton = rootView.findViewById(R.id.button_save);
         saveButton.setOnClickListener(this);
         View shareButton = rootView.findViewById(R.id.button_share);
@@ -340,6 +367,7 @@ public class PhotoFilterEditorPage extends StatefulView<Activity> implements Req
         // the controls reflect the restored state directly, the state emission
         // (which normally syncs them) only runs on a state change
         updateFilterControls(editorState);
+        updateUndoRedoControls();
         // best effort purge of the temp files left over by previous
         // sessions: only files older than the cutoff are deleted AND the
         // live session's own files (the source copy of a restored
@@ -430,6 +458,8 @@ public class PhotoFilterEditorPage extends StatefulView<Activity> implements Req
             mFilterTiles = null;
         }
         mSliderFilterStrength = null;
+        mButtonUndo = null;
+        mButtonRedo = null;
         mProgressRender = null;
         if (mSvProvider != null) {
             mSvProvider.dispose();
@@ -477,6 +507,10 @@ public class PhotoFilterEditorPage extends StatefulView<Activity> implements Req
             saveImage();
         } else if (id == R.id.button_share) {
             shareImage();
+        } else if (id == R.id.button_undo) {
+            undoImageEdit();
+        } else if (id == R.id.button_redo) {
+            redoImageEdit();
         }
     }
 
@@ -533,13 +567,17 @@ public class PhotoFilterEditorPage extends StatefulView<Activity> implements Req
      */
     private void loadPreview(EditorState editorState) {
         Activity activity = mNavigator.getActivity();
-        mProgressDialog.show(false, 0, activity.getString(R.string.loading_image));
+        // the load is a checkpoint-less copy + decode pipeline, the dialog
+        // cancel DISPOSES it (the in-flight task's delivery is cut)
+        mProgressDialog.show(false, 0, activity.getString(R.string.loading_image),
+                () -> onPipelineCancelRequested("loadPreview"));
         mRxDisposer.add("loadPreview", Single.fromCallable(() ->
                         loadPreviewTask(editorState.mSourceUri))
                 .subscribeOn(Schedulers.from(mExecutorService))
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe((loadedPreview, throwable) -> {
                     mProgressDialog.hide();
+                    updateUndoRedoControls();
                     if (throwable != null) {
                         mLogger.e(TAG, throwable.getMessage(), throwable);
                         if (mPreviewBase == null) {
@@ -905,9 +943,11 @@ public class PhotoFilterEditorPage extends StatefulView<Activity> implements Req
         if (editorState == null || editorState.mFilterConfig.getFilter() == filter) {
             return;
         }
+        pushUndoSnapshot(editorState);
         editorState.mFilterConfig.setFilter(filter);
         editorState.mHasUnsavedChanges = true;
         mEditorState.onNext(editorState);
+        updateUndoRedoControls();
         scheduleRecomposite();
     }
 
@@ -923,10 +963,103 @@ public class PhotoFilterEditorPage extends StatefulView<Activity> implements Req
                 || editorState.mFilterConfig.getStrength() == strength) {
             return;
         }
+        pushUndoSnapshot(editorState);
         editorState.mFilterConfig.setStrength(strength);
         editorState.mHasUnsavedChanges = true;
         mEditorState.onNext(editorState);
+        updateUndoRedoControls();
         scheduleRecomposite();
+    }
+
+    /**
+     * Push the PRIOR config snapshot onto the undo stack and clear the redo
+     * branch (a newly committed edit invalidates it). Must run BEFORE the
+     * edit mutates the config.
+     */
+    private void pushUndoSnapshot(EditorState editorState) {
+        editorState.mUndoRedoStacks.pushUndo(
+                new PhotoFilterConfig(editorState.mFilterConfig));
+        editorState.mUndoRedoStacks.clearRedo();
+    }
+
+    /**
+     * Undo the newest filter/strength change: pop the prior config snapshot
+     * and restore it. The restore runs through the editor state emission
+     * (the controls re-reflect the restored config) plus the existing
+     * recomposite path (no engine call outside it).
+     */
+    private void undoImageEdit() {
+        if (mProgressDialog.isWorking()) {
+            return;
+        }
+        EditorState editorState = mEditorState.getValue();
+        if (editorState == null) {
+            return;
+        }
+        popAndRestoreConfig(editorState, true);
+    }
+
+    /**
+     * Redo the newest undone filter/strength change, the exact mirror of
+     * {@link #undoImageEdit()} over the redo stack
+     */
+    private void redoImageEdit() {
+        if (mProgressDialog.isWorking()) {
+            return;
+        }
+        EditorState editorState = mEditorState.getValue();
+        if (editorState == null) {
+            return;
+        }
+        popAndRestoreConfig(editorState, false);
+    }
+
+    /**
+     * Pop the newest undo/redo config snapshot and restore it: the displaced
+     * config is captured FIRST and pushed to the opposite stack (so the
+     * redo/undo of this revert pops symmetrically), then the popped snapshot
+     * is installed into the state (the config is never mutated in place by
+     * the change handlers — a change replaces the fields of the live config,
+     * the popped entry owns its copy alone after the pop) and the existing
+     * recomposite path re-renders the preview.
+     *
+     * @param undo true to pop the undo stack, false to pop the redo stack
+     */
+    private void popAndRestoreConfig(EditorState editorState, boolean undo) {
+        PhotoFilterConfig popped = undo ? editorState.mUndoRedoStacks.popUndo()
+                : editorState.mUndoRedoStacks.popRedo();
+        if (popped == null) {
+            return;
+        }
+        PhotoFilterConfig displaced = new PhotoFilterConfig(editorState.mFilterConfig);
+        if (undo) {
+            editorState.mUndoRedoStacks.pushRedo(displaced);
+        } else {
+            editorState.mUndoRedoStacks.pushUndo(displaced);
+        }
+        editorState.mFilterConfig = popped;
+        editorState.mHasUnsavedChanges = true;
+        mEditorState.onNext(editorState);
+        updateUndoRedoControls();
+        scheduleRecomposite();
+    }
+
+    /**
+     * Reflect the undo/redo stacks in the buttons, disabled while a pipeline
+     * runs behind the busy-guard (a recomposite never runs behind it, the
+     * single-flight coalescing folds an undo's recomposite into the running
+     * one)
+     */
+    private void updateUndoRedoControls() {
+        if (mButtonUndo == null || mButtonRedo == null) {
+            return;
+        }
+        EditorState editorState = mEditorState.getValue();
+        UndoRedoStacks<PhotoFilterConfig> stacks =
+                editorState == null ? null : editorState.mUndoRedoStacks;
+        boolean working = mProgressDialog.isWorking();
+        mButtonUndo.setEnabled(stacks != null && stacks.canUndo() && !working);
+        mButtonRedo.setEnabled(stacks != null && stacks.canRedo() && !working);
     }
 
     /**
@@ -1119,6 +1252,18 @@ public class PhotoFilterEditorPage extends StatefulView<Activity> implements Req
         }
     }
 
+    /**
+     * Cancel click handler of a CHECKPOINT-LESS pipeline dialog (the load,
+     * the save and the share have no engine checkpoint, the recomposite
+     * deliberately runs without this dialog): dispose the pipeline, hide the
+     * dialog and restore the controls
+     */
+    private void onPipelineCancelRequested(String rxKey) {
+        mRxDisposer.dispose(rxKey);
+        mProgressDialog.hide();
+        updateUndoRedoControls();
+    }
+
     private NavBackPressResult handleBack() {
         if (mProgressDialog.isWorking()) {
             // a load/save/share is running, the back press is ignored
@@ -1152,7 +1297,11 @@ public class PhotoFilterEditorPage extends StatefulView<Activity> implements Req
             return;
         }
         Activity activity = mNavigator.getActivity();
-        mProgressDialog.show(false, 0, activity.getString(R.string.saving_progress, 1, 1));
+        // the save is a checkpoint-less decode + filter + insert pipeline,
+        // the dialog cancel DISPOSES it (the in-flight task's delivery is
+        // cut)
+        mProgressDialog.show(false, 0, activity.getString(R.string.saving_progress, 1, 1),
+                () -> onPipelineCancelRequested("saveImage"));
         // snapshot of the config, the task works on its own copy (a filter
         // or strength change during the save stays in the current config,
         // the saved image is exactly this snapshot)
@@ -1163,6 +1312,7 @@ public class PhotoFilterEditorPage extends StatefulView<Activity> implements Req
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe((saved, throwable) -> {
                     mProgressDialog.hide();
+                    updateUndoRedoControls();
                     if (throwable != null) {
                         mLogger.e(TAG, throwable.getMessage(), throwable);
                         return;
@@ -1231,7 +1381,8 @@ public class PhotoFilterEditorPage extends StatefulView<Activity> implements Req
         }
         Activity activity = mNavigator.getActivity();
         EditorState editorState = mEditorState.getValue();
-        mProgressDialog.show(false, 0, activity.getString(R.string.preparing_share));
+        mProgressDialog.show(false, 0, activity.getString(R.string.preparing_share),
+                () -> onPipelineCancelRequested("shareImage"));
         // snapshot of the config, the task works on its own copy (see saveImage)
         PhotoFilterConfig config = new PhotoFilterConfig(editorState.mFilterConfig);
         mRxDisposer.add("shareImage", Single.fromCallable(() ->
@@ -1240,6 +1391,7 @@ public class PhotoFilterEditorPage extends StatefulView<Activity> implements Req
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe((file, throwable) -> {
                     mProgressDialog.hide();
+                    updateUndoRedoControls();
                     if (throwable != null) {
                         mLogger.e(TAG, throwable.getMessage(), throwable);
                         mLogger.i(TAG, activity.getString(R.string.share_failed));
@@ -1272,6 +1424,11 @@ public class PhotoFilterEditorPage extends StatefulView<Activity> implements Req
                     resultBitmap, Bitmap.CompressFormat.JPEG,
                     mSettingsSharedPreferences.getSaveQuality());
         } catch (Exception | OutOfMemoryError e) {
+            if (e instanceof PipelineCancelledException) {
+                // a cancel is a silent abort, never a share failure: rethrow
+                // it unwrapped so the error consumer recognizes it
+                throw (PipelineCancelledException) e;
+            }
             // RxJava rethrows fatal throwables (e.g. OutOfMemoryError) instead of
             // delivering them to the error consumer, wrap it into a runtime exception
             // so it is handled as a share failure

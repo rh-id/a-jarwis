@@ -14,6 +14,8 @@ import org.opencv.imgproc.Imgproc;
 import java.util.ArrayList;
 import java.util.List;
 
+import m.co.rh.id.a_jarwis.ml_engine.model.CancelledCheck;
+import m.co.rh.id.a_jarwis.ml_engine.model.PipelineCancelledException;
 import m.co.rh.id.alogger.ILogger;
 
 /**
@@ -58,8 +60,9 @@ import m.co.rh.id.alogger.ILogger;
  * (measured by the issue-#6 spike) — the release-on-dispose + nudge pattern
  * is mandatory here (the AI-detector precedent).
  * <p>
- * A processor instance must never have its {@link #computeDepth(Bitmap)}
- * invoked concurrently, callers are expected to serialize their calls on one
+ * A processor instance must never have its
+ * {@link #computeDepth(Bitmap, CancelledCheck)} invoked concurrently, callers
+ * are expected to serialize their calls on one
  * instance (e.g. through a single-thread executor). Once
  * {@link #release()} is invoked the instance is dead: it must be discarded
  * and never used again, the {@link MLEngineInstance} cache recreates a fresh
@@ -123,12 +126,17 @@ class DepthProcessor extends NetProcessor {
      * inversion).
      *
      * @param input bitmap to be estimated, never recycled by this method
+     * @param cancelled abort hook, checked immediately before the single
+     * native forward so a dead consumer can stop the pipeline (throws
+     * PipelineCancelledException — the finally below releases every Mat,
+     * the cached net is never released here)
      * @return the closeness map Mat (CV_32F single channel, values in 0..1,
      * clamped back into the range after the bicubic upsample, see
      * {@link #clampCloseness}) matching the input bitmap dimensions, the
      * caller owns it and must release() it
      */
-    public synchronized Mat computeDepth(Bitmap input) {
+    public synchronized Mat computeDepth(Bitmap input,
+                                         CancelledCheck cancelled) {
         checkNotReleased();
         int width = input.getWidth();
         int height = input.getHeight();
@@ -194,6 +202,13 @@ class DepthProcessor extends NetProcessor {
                     new Scalar(0, 0, 0), false, false);
             normalized.release();
             normalized = null;
+            // the cancel checkpoint fires immediately before the single
+            // native forward (the finally below releases every Mat)
+            if (cancelled.isCancelled()) {
+                throw new PipelineCancelledException(
+                        "Depth estimation aborted: the consumer is"
+                                + " cancelled");
+            }
             mModelNet.setInput(blob);
             output = mModelNet.forward();
             blob.release();

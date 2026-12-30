@@ -89,6 +89,7 @@
     <string name="restoring_progress">正在恢复编辑…</string>
     <string name="brush_size">画笔大小</string>
     <string name="undo">撤销</string>
+    <string name="redo">重做</string>
     <string name="reset">重置</string>
     <string name="apply_history_full">历史记录已满。请保存或分享结果后再开始新的编辑。</string>
     <string name="error_insufficient_memory">内存不足，无法处理此图片</string>
@@ -128,6 +129,7 @@
     <string name="photo_restore_msg_effective_scale">将在 4× 放大前把输入缩放至 %1$d px；有效放大倍数为 %2$s×。</string>
     <string name="photo_restore_upscale">放大 4×</string>
     <string name="photo_restore_undo">撤销 (%1$d)</string>
+    <string name="photo_restore_redo">重做 (%1$d)</string>
     <string name="photo_restore_upscaling_progress">正在放大…可能需要一些时间</string>
     <string name="photo_restore_full_res_upscale_progress">正在以全分辨率放大…</string>
     <string name="photo_restore_error_upscale_failed">放大失败</string>

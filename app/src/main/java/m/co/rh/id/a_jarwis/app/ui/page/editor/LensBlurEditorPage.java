@@ -12,10 +12,12 @@ import androidx.appcompat.widget.AppCompatImageButton;
 import androidx.appcompat.widget.AppCompatImageView;
 import androidx.appcompat.widget.AppCompatTextView;
 import com.google.android.material.appbar.MaterialToolbar;
+import com.google.android.material.button.MaterialButton;
 import com.google.android.material.slider.Slider;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.ObjectInputStream;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -30,6 +32,7 @@ import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import m.co.rh.id.a_jarwis.R;
 import m.co.rh.id.a_jarwis.app.ui.component.EditorProgressDialog;
+import m.co.rh.id.a_jarwis.app.ui.component.UndoRedoStacks;
 import m.co.rh.id.a_jarwis.app.ui.page.nav.param.UriList;
 import m.co.rh.id.a_jarwis.base.provider.IStatefulViewProvider;
 import m.co.rh.id.a_jarwis.base.provider.component.helper.FileHelper;
@@ -39,6 +42,7 @@ import m.co.rh.id.a_jarwis.base.rx.RxDisposer;
 import m.co.rh.id.a_jarwis.base.ui.component.ZoomPanController;
 import m.co.rh.id.a_jarwis.base.util.UiUtils;
 import m.co.rh.id.a_jarwis.ml_engine.model.BlurConfig;
+import m.co.rh.id.a_jarwis.ml_engine.model.PipelineCancelledException;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.DepthEngine;
 import m.co.rh.id.a_jarwis.settings.provider.component.SettingsSharedPreferences;
 import m.co.rh.id.alogger.ILogger;
@@ -100,6 +104,29 @@ public class LensBlurEditorPage extends StatefulView<Activity> implements Requir
         private int mCurrentIndex;
         private ArrayList<ImageEditState> mImageEditStates;
         private boolean mHasUnsavedChanges;
+        /**
+         * Per-image undo/redo stacks (one holder per image, aligned with
+         * mImageEditStates), persisted so undo/redo survives a process
+         * death. Every entry is the PRIOR snapshot of that image's edit
+         * state (the strength is the only user-editable field, the snapshot
+         * covers the whole state holder anyway)
+         */
+        private ArrayList<UndoRedoStacks<ImageEditState>> mUndoRedoStacks;
+
+        private void readObject(ObjectInputStream in) throws IOException,
+                ClassNotFoundException {
+            in.defaultReadObject();
+            if (mUndoRedoStacks == null) {
+                // a snapshot saved before the undo/redo stacks existed (Java
+                // deserialization does not run the field initializer)
+                mUndoRedoStacks = new ArrayList<>();
+                int imageCount = mImageEditStates == null
+                        ? 0 : mImageEditStates.size();
+                for (int i = 0; i < imageCount; i++) {
+                    mUndoRedoStacks.add(new UndoRedoStacks<>());
+                }
+            }
+        }
     }
 
     /**
@@ -134,6 +161,17 @@ public class LensBlurEditorPage extends StatefulView<Activity> implements Requir
 
         private void setStrength(int strength) {
             mStrength = strength;
+        }
+
+        /**
+         * @return a copy of this edit state (primitive/boxed fields only,
+         * the plain value copy is the deep copy)
+         */
+        private ImageEditState snapshot() {
+            ImageEditState snapshot = new ImageEditState();
+            snapshot.mPrepared = mPrepared;
+            snapshot.mStrength = mStrength;
+            return snapshot;
         }
     }
 
@@ -220,6 +258,8 @@ public class LensBlurEditorPage extends StatefulView<Activity> implements Requir
     private transient AppCompatTextView mTextImagePager;
     private transient AppCompatImageButton mButtonPrevImage;
     private transient AppCompatImageButton mButtonNextImage;
+    private transient MaterialButton mButtonUndo;
+    private transient MaterialButton mButtonRedo;
     private transient Slider mSliderBlurStrength;
     /**
      * Busy-guard progress dialog of the editor pipelines (see
@@ -303,6 +343,10 @@ public class LensBlurEditorPage extends StatefulView<Activity> implements Requir
         mButtonPrevImage.setOnClickListener(this);
         mButtonNextImage = rootView.findViewById(R.id.button_next_image);
         mButtonNextImage.setOnClickListener(this);
+        mButtonUndo = rootView.findViewById(R.id.button_undo);
+        mButtonUndo.setOnClickListener(this);
+        mButtonRedo = rootView.findViewById(R.id.button_redo);
+        mButtonRedo.setOnClickListener(this);
         mSliderBlurStrength = rootView.findViewById(R.id.slider_blur_strength);
         mSliderBlurStrength.addOnSliderTouchListener(new Slider.OnSliderTouchListener() {
             /**
@@ -439,6 +483,8 @@ public class LensBlurEditorPage extends StatefulView<Activity> implements Requir
         mTextImagePager = null;
         mButtonPrevImage = null;
         mButtonNextImage = null;
+        mButtonUndo = null;
+        mButtonRedo = null;
         mSliderBlurStrength = null;
         if (mSvProvider != null) {
             mSvProvider.dispose();
@@ -460,6 +506,10 @@ public class LensBlurEditorPage extends StatefulView<Activity> implements Requir
             switchImage(-1);
         } else if (id == R.id.button_next_image) {
             switchImage(1);
+        } else if (id == R.id.button_undo) {
+            undoImageEdit();
+        } else if (id == R.id.button_redo) {
+            redoImageEdit();
         } else if (id == R.id.button_save) {
             saveImages();
         } else if (id == R.id.button_share) {
@@ -495,11 +545,13 @@ public class LensBlurEditorPage extends StatefulView<Activity> implements Requir
         EditorState editorState = new EditorState();
         editorState.mUris = new ArrayList<>();
         editorState.mImageEditStates = new ArrayList<>();
+        editorState.mUndoRedoStacks = new ArrayList<>();
         if (mNavRoute != null && mNavRoute.getRouteArgs() instanceof UriList) {
             editorState.mUris.addAll(((UriList) mNavRoute.getRouteArgs()).getUris());
         }
         for (int i = 0; i < editorState.mUris.size(); i++) {
             editorState.mImageEditStates.add(new ImageEditState());
+            editorState.mUndoRedoStacks.add(new UndoRedoStacks<>());
         }
         return editorState;
     }
@@ -508,6 +560,7 @@ public class LensBlurEditorPage extends StatefulView<Activity> implements Requir
         Activity activity = mNavigator.getActivity();
         updatePager(activity, editorState);
         updateStrengthControls(editorState);
+        updateUndoRedoControls();
         if (mIsPreparing) {
             // the preparation pipeline shows the progress dialog and the image
             // is displayed when it finishes
@@ -569,9 +622,13 @@ public class LensBlurEditorPage extends StatefulView<Activity> implements Requir
         int total = pendingIndexes.size();
         mIsPreparing = true;
         mPreparationProgressCount = 0;
+        // the preparation is a checkpoint-less decode + depth inference
+        // pipeline (the DepthEngine facade carries no CancelledCheck), the
+        // dialog cancel DISPOSES it (the in-flight task's delivery is cut)
         mProgressDialog.show(true, total,
                 activity.getString(R.string.loading_images_progress,
-                        mPreparationProgressCount, total));
+                        mPreparationProgressCount, total),
+                () -> onPreparationCancelRequested());
         mRxDisposer.add("startPreparation", Flowable.fromIterable(pendingIndexes)
                 .subscribeOn(Schedulers.from(mExecutorService))
                 .map(index -> prepareImageTask(editorState, index))
@@ -587,6 +644,7 @@ public class LensBlurEditorPage extends StatefulView<Activity> implements Requir
                         throwable -> {
                             mIsPreparing = false;
                             mProgressDialog.hide();
+                            updateUndoRedoControls();
                             // a catastrophic scheduler error must not leave a blank editor,
                             // the remaining images keep their states untouched
                             displayCurrentImage(mEditorState.getValue());
@@ -596,8 +654,25 @@ public class LensBlurEditorPage extends StatefulView<Activity> implements Requir
                             mIsPreparing = false;
                             mProgressDialog.hide();
                             displayCurrentImage(mEditorState.getValue());
+                            updateUndoRedoControls();
                         }
                 ));
+    }
+
+    /**
+     * Cancel click handler of the CHECKPOINT-LESS preparation dialog:
+     * dispose the running preparation, reset the preparation gate (the
+     * display stays blocked by it otherwise, the cancelled delivery would
+     * never clear it) and hide the dialog. The pending images stay
+     * un-prepared — a later display pass re-prepares them (the depth is
+     * estimated just in time), no auto-restart runs here so the cancel
+     * actually cancels.
+     */
+    private void onPreparationCancelRequested() {
+        mRxDisposer.dispose("startPreparation");
+        mIsPreparing = false;
+        mProgressDialog.hide();
+        updateUndoRedoControls();
     }
 
     /**
@@ -664,13 +739,18 @@ public class LensBlurEditorPage extends StatefulView<Activity> implements Requir
      */
     private void prepareResult(EditorState editorState, int index, int strength) {
         Activity activity = mNavigator.getActivity();
-        mProgressDialog.show(false, 0, activity.getString(R.string.loading_image));
+        // the re-blend is checkpoint-less (the depth map is engine-cached by
+        // the image index, the blend is a pure OpenCV run), the dialog
+        // cancel DISPOSES it and the previous display stays
+        mProgressDialog.show(false, 0, activity.getString(R.string.loading_image),
+                () -> onPipelineCancelRequested("prepareResult"));
         mRxDisposer.add("prepareResult", Single.fromCallable(() ->
                         buildResult(editorState, index, strength))
                 .subscribeOn(Schedulers.from(mExecutorService))
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe((resultCache, throwable) -> {
                     mProgressDialog.hide();
+                    updateUndoRedoControls();
                     if (throwable != null) {
                         mLogger.e(TAG, throwable.getMessage(), throwable);
                         return;
@@ -831,9 +911,105 @@ public class LensBlurEditorPage extends StatefulView<Activity> implements Requir
         if (getImageStrength(editorState, index) == strength) {
             return;
         }
+        pushUndoSnapshot(editorState, index);
         editorState.mImageEditStates.get(index).setStrength(strength);
         editorState.mHasUnsavedChanges = true;
         mEditorState.onNext(editorState);
+        updateUndoRedoControls();
+    }
+
+    /**
+     * Push the PRIOR snapshot of the given image onto its undo stack and
+     * clear its redo branch (a newly committed edit invalidates it). Must
+     * run BEFORE the edit mutates the image state.
+     */
+    private void pushUndoSnapshot(EditorState editorState, int index) {
+        UndoRedoStacks<ImageEditState> stacks =
+                editorState.mUndoRedoStacks.get(index);
+        stacks.pushUndo(editorState.mImageEditStates.get(index).snapshot());
+        stacks.clearRedo();
+    }
+
+    /**
+     * Undo the newest strength change of the CURRENT image: pop its prior
+     * snapshot and restore it. The restore runs through the editor state
+     * emission: the existing re-blend display path rebuilds the preview with
+     * the engine-cached depth map (no re-inference).
+     */
+    private void undoImageEdit() {
+        if (mProgressDialog.isWorking()) {
+            return;
+        }
+        EditorState editorState = mEditorState.getValue();
+        if (editorState == null
+                || editorState.mCurrentIndex >= editorState.mUndoRedoStacks.size()) {
+            return;
+        }
+        popAndRestoreSnapshot(editorState, true);
+    }
+
+    /**
+     * Redo the newest undone strength change of the CURRENT image, the exact
+     * mirror of {@link #undoImageEdit()} over the redo stack
+     */
+    private void redoImageEdit() {
+        if (mProgressDialog.isWorking()) {
+            return;
+        }
+        EditorState editorState = mEditorState.getValue();
+        if (editorState == null
+                || editorState.mCurrentIndex >= editorState.mUndoRedoStacks.size()) {
+            return;
+        }
+        popAndRestoreSnapshot(editorState, false);
+    }
+
+    /**
+     * Pop the newest undo/redo snapshot of the current image and restore it:
+     * the displaced state is captured FIRST and pushed to the opposite stack
+     * (so the redo/undo of this revert pops symmetrically), then the popped
+     * snapshot is installed wholesale (it is a value copy owned solely by
+     * its entry after the pop) and the state emission triggers the existing
+     * re-blend display path.
+     *
+     * @param undo true to pop the undo stack, false to pop the redo stack
+     */
+    private void popAndRestoreSnapshot(EditorState editorState, boolean undo) {
+        UndoRedoStacks<ImageEditState> stacks =
+                editorState.mUndoRedoStacks.get(editorState.mCurrentIndex);
+        ImageEditState popped = undo ? stacks.popUndo() : stacks.popRedo();
+        if (popped == null) {
+            return;
+        }
+        ImageEditState displaced =
+                editorState.mImageEditStates.get(editorState.mCurrentIndex).snapshot();
+        if (undo) {
+            stacks.pushRedo(displaced);
+        } else {
+            stacks.pushUndo(displaced);
+        }
+        editorState.mImageEditStates.set(editorState.mCurrentIndex, popped);
+        editorState.mHasUnsavedChanges = true;
+        mEditorState.onNext(editorState);
+        updateUndoRedoControls();
+    }
+
+    /**
+     * Reflect the CURRENT image's stacks in the undo/redo buttons, disabled
+     * while a pipeline runs behind the busy-guard
+     */
+    private void updateUndoRedoControls() {
+        if (mButtonUndo == null || mButtonRedo == null) {
+            return;
+        }
+        EditorState editorState = mEditorState.getValue();
+        UndoRedoStacks<ImageEditState> stacks = editorState == null
+                || editorState.mCurrentIndex >= editorState.mUndoRedoStacks.size()
+                ? null
+                : editorState.mUndoRedoStacks.get(editorState.mCurrentIndex);
+        boolean working = mProgressDialog.isWorking();
+        mButtonUndo.setEnabled(stacks != null && stacks.canUndo() && !working);
+        mButtonRedo.setEnabled(stacks != null && stacks.canRedo() && !working);
     }
 
     /**
@@ -879,8 +1055,11 @@ public class LensBlurEditorPage extends StatefulView<Activity> implements Requir
         }
         int total = editorState.mUris.size();
         mSaveResults = new ArrayList<>();
+        // the save is a checkpoint-less decode + blend + insert pipeline, the
+        // dialog cancel DISPOSES it (the in-flight task's delivery is cut)
         mProgressDialog.show(true, total,
-                activity.getString(R.string.saving_progress, 1, total));
+                activity.getString(R.string.saving_progress, 1, total),
+                () -> onPipelineCancelRequested("saveImages"));
         mRxDisposer.add("saveImages", Flowable.range(0, total)
                 .subscribeOn(Schedulers.from(mExecutorService))
                 .map(index -> saveImageTask(editorState, index))
@@ -894,14 +1073,27 @@ public class LensBlurEditorPage extends StatefulView<Activity> implements Requir
                         },
                         throwable -> {
                             mProgressDialog.hide();
+                            updateUndoRedoControls();
                             mLogger.e(TAG, throwable.getMessage(), throwable);
                         },
                         () -> {
                             mProgressDialog.hide();
+                            updateUndoRedoControls();
                             updateUnsavedChangesState(editorState);
                             showSaveSummary(activity, total);
                         }
                 ));
+    }
+
+    /**
+     * Cancel click handler of a CHECKPOINT-LESS pipeline dialog (the
+     * re-blend, the save and the share have no engine checkpoint): dispose
+     * the pipeline, hide the dialog and restore the controls
+     */
+    private void onPipelineCancelRequested(String rxKey) {
+        mRxDisposer.dispose(rxKey);
+        mProgressDialog.hide();
+        updateUndoRedoControls();
     }
 
     /**
@@ -1019,13 +1211,15 @@ public class LensBlurEditorPage extends StatefulView<Activity> implements Requir
             return;
         }
         int index = editorState.mCurrentIndex;
-        mProgressDialog.show(false, 0, activity.getString(R.string.preparing_share));
+        mProgressDialog.show(false, 0, activity.getString(R.string.preparing_share),
+                () -> onPipelineCancelRequested("shareImage"));
         mRxDisposer.add("shareImage", Single.fromCallable(() ->
                         buildShareFile(editorState, index))
                 .subscribeOn(Schedulers.from(mExecutorService))
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe((file, throwable) -> {
                     mProgressDialog.hide();
+                    updateUndoRedoControls();
                     if (throwable != null) {
                         mLogger.e(TAG, throwable.getMessage(), throwable);
                         mLogger.i(TAG, activity.getString(R.string.share_failed));
@@ -1060,6 +1254,11 @@ public class LensBlurEditorPage extends StatefulView<Activity> implements Requir
                 }
             }
         } catch (Exception | OutOfMemoryError e) {
+            if (e instanceof PipelineCancelledException) {
+                // a cancel is a silent abort, never a share failure: rethrow
+                // it unwrapped so the error consumer recognizes it
+                throw (PipelineCancelledException) e;
+            }
             // RxJava rethrows fatal throwables (e.g. OutOfMemoryError) instead of
             // delivering them to the error consumer, wrap it into a runtime exception
             // so it is handled as a share failure

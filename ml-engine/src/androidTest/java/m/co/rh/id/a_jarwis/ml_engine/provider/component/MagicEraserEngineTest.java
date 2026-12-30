@@ -57,6 +57,8 @@ import java.util.Map;
 
 import m.co.rh.id.a_jarwis.ml_engine.model.CensorConfig;
 import m.co.rh.id.a_jarwis.ml_engine.model.EditorStroke;
+import m.co.rh.id.a_jarwis.ml_engine.model.PipelineCancelledException;
+import m.co.rh.id.a_jarwis.ml_engine.model.StrokeBatch;
 import m.co.rh.id.a_jarwis.ml_engine.provider.MLEngineTestProviderModule;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.MLEngineInstance.ModelType;
 import m.co.rh.id.a_jarwis.ml_engine.test.R;
@@ -1001,6 +1003,83 @@ public class MagicEraserEngineTest {
             // wrappers stranded by the helper above)
             mMLEngineInstance.releaseLamaProcessor();
             bitmap.recycle();
+        }
+    }
+
+    /**
+     * The cancel contract of the erase pipeline (placed LAST by the
+     * NAME_ASCENDING order so the SAM memory diagnostic of
+     * computeObjectMask_segmentsRedSquare keeps its clean no-net baseline):
+     * a cancelled batch replay must abort with the UNWRAPPED
+     * {@link PipelineCancelledException} — never the generic RuntimeException
+     * failure wrap of applyBatches, a dead consumer's abort is a silent
+     * cancel, not a failure — and the SAME engine must run a full erase
+     * round trip normally right after (the abort path releases no
+     * processor, the teardown-poison law). The cancel part runs no net at
+     * all (the check flips before the first batch); the round trip hands a
+     * pre-built mask to eraseObject so only LaMa loads (SAM stays out per
+     * the 32-bit co-residency hygiene of this class).
+     */
+    @Test
+    public void replayCancellation_abortsUnwrappedThenEraseWorksAgain() {
+        // part 1: the replay cancel — the always-true check aborts at the
+        // top of the FIRST batch iteration, before any native forward
+        Bitmap base = createSingleSquareImage();
+        ArrayList<StrokeBatch> batches = new ArrayList<>();
+        batches.add(new StrokeBatch(new ArrayList<>(createSquareStrokes())));
+        try {
+            mMagicEraserEngine.applyBatches(base, batches, () -> true);
+            fail("a cancelled batch replay must abort");
+        } catch (PipelineCancelledException expected) {
+            // the documented cancel contract; the engine recycled the base
+            // bitmap on this path (its ownership moved into applyBatches)
+        }
+        // part 2: the SAME engine must erase normally after the abort — a
+        // full eraseObject round trip on a handed-over mask (LaMa only, no
+        // SAM forward), reclaim first like the other LaMa tests do
+        System.gc();
+        System.runFinalization();
+        Bitmap preview = createSingleSquareImage();
+        ArrayList<EditorStroke> squareStrokes =
+                new ArrayList<>(createSquareStrokes());
+        Mat maskMat = new Mat(IMAGE_HEIGHT, IMAGE_WIDTH, CvType.CV_8U,
+                new Scalar(0));
+        Imgproc.rectangle(maskMat, new Point(SQUARE_LEFT, SQUARE_TOP),
+                new Point(SQUARE_LEFT + SQUARE_SIZE,
+                        SQUARE_TOP + SQUARE_SIZE),
+                new Scalar(255), -1);
+        Bitmap erased = null;
+        try {
+            MagicEraserEngine.EraseObjectResult result =
+                    mMagicEraserEngine.eraseObject(preview, new ArrayList<>(),
+                            squareStrokes,
+                            new MagicEraserMask(maskMat), () -> false);
+            // ownership of preview AND the mask moved into eraseObject
+            // (both released in its finally), only the result bitmap is ours
+            assertFalse("the handed-over square mask must erase an object",
+                    result.isNoObject());
+            erased = result.getResult();
+            assertNotNull("a non-noObject erase must return a bitmap", erased);
+            int center = SQUARE_LEFT + SQUARE_SIZE / 2;
+            int middle = SQUARE_TOP + SQUARE_SIZE / 2;
+            int resultPixel = erased.getPixel(center, middle);
+            assertTrue("square area still red after the post-cancel erase"
+                            + " (pixel " + Integer.toHexString(resultPixel) + ")",
+                    maxChannelDiff(resultPixel, Color.rgb(255, 0, 0)) > 50);
+        } finally {
+            // the mask Mat wrapper: MagicEraserMask.release() (inside
+            // eraseObject) already released the same data, idempotent
+            maskMat.release();
+            if (erased != null) {
+                erased.recycle();
+            }
+            // release the LaMa net the round trip just used (the page's
+            // contract after every erase): the retained dnn workspace would
+            // otherwise starve a following test's forward on the 32-bit
+            // emulator (the processor lazily reloads)
+            mMLEngineInstance.releaseLamaProcessor();
+            // `base` was recycled by the cancelled applyBatches and
+            // `preview` by eraseObject's finally — nothing else to clean
         }
     }
 

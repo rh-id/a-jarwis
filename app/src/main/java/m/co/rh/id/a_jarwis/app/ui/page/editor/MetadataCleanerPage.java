@@ -41,6 +41,7 @@ import m.co.rh.id.a_jarwis.base.provider.component.helper.ImageHelper;
 import m.co.rh.id.a_jarwis.base.provider.component.helper.MediaHelper;
 import m.co.rh.id.a_jarwis.base.rx.RxDisposer;
 import m.co.rh.id.a_jarwis.base.util.UiUtils;
+import m.co.rh.id.a_jarwis.ml_engine.model.PipelineCancelledException;
 import m.co.rh.id.a_jarwis.settings.provider.component.SettingsSharedPreferences;
 import m.co.rh.id.alogger.ILogger;
 import m.co.rh.id.anavigator.NavRoute;
@@ -314,7 +315,10 @@ public class MetadataCleanerPage extends StatefulView<Activity> implements Requi
         if (mProgressDialog.isWorking()) {
             return;
         }
-        mProgressDialog.show(false, 0, activity.getString(R.string.loading_image));
+        // the read is a checkpoint-less EXIF parse pipeline, the dialog
+        // cancel DISPOSES it (the in-flight task's delivery is cut)
+        mProgressDialog.show(false, 0, activity.getString(R.string.loading_image),
+                () -> onPipelineCancelRequested("readSummary"));
         ContentResolver contentResolver = activity.getContentResolver();
         boolean locationGranted = isMediaLocationGranted(activity);
         mRxDisposer.add("readSummary", Single.fromCallable(() ->
@@ -499,7 +503,10 @@ public class MetadataCleanerPage extends StatefulView<Activity> implements Requi
             return;
         }
         Activity activity = mNavigator.getActivity();
-        mProgressDialog.show(false, 0, activity.getString(R.string.saving_progress, 1, 1));
+        // the save is a checkpoint-less strip + insert pipeline, the dialog
+        // cancel DISPOSES it (the in-flight task's delivery is cut)
+        mProgressDialog.show(false, 0, activity.getString(R.string.saving_progress, 1, 1),
+                () -> onPipelineCancelRequested("saveImage"));
         ContentResolver contentResolver = activity.getContentResolver();
         boolean locationGranted = isMediaLocationGranted(activity);
         mRxDisposer.add("saveImage", Single.fromCallable(() ->
@@ -604,7 +611,8 @@ public class MetadataCleanerPage extends StatefulView<Activity> implements Requi
         if (cleanerState == null) {
             return;
         }
-        mProgressDialog.show(false, 0, activity.getString(R.string.preparing_share));
+        mProgressDialog.show(false, 0, activity.getString(R.string.preparing_share),
+                () -> onPipelineCancelRequested("shareImage"));
         ContentResolver contentResolver = activity.getContentResolver();
         boolean locationGranted = isMediaLocationGranted(activity);
         mRxDisposer.add("shareImage", Single.fromCallable(() ->
@@ -632,6 +640,18 @@ public class MetadataCleanerPage extends StatefulView<Activity> implements Requi
     }
 
     /**
+     * Cancel click handler of a CHECKPOINT-LESS pipeline dialog (every
+     * pipeline of this page is checkpoint-less: the EXIF read, the strip
+     * and the share re-encode have no engine checkpoint): dispose the
+     * pipeline and hide the dialog (the save/share buttons are always
+     * enabled, the busy-guard gate frees itself with the hide)
+     */
+    private void onPipelineCancelRequested(String rxKey) {
+        mRxDisposer.dispose(rxKey);
+        mProgressDialog.hide();
+    }
+
+    /**
      * Strip the metadata into a NEW cleaned temp file to be shared. Runs on
      * a background thread, the file ownership moves to the caller (the
      * delivery holds it in mLastShareFile).
@@ -645,6 +665,11 @@ public class MetadataCleanerPage extends StatefulView<Activity> implements Requi
             return mImageHelper.stripMetadata(contentResolver,
                     Uri.parse(sourceUri), locationGranted, jpegQuality);
         } catch (Exception | OutOfMemoryError e) {
+            if (e instanceof PipelineCancelledException) {
+                // a cancel is a silent abort, never a share failure: rethrow
+                // it unwrapped so the error consumer recognizes it
+                throw (PipelineCancelledException) e;
+            }
             // RxJava rethrows fatal throwables (e.g. OutOfMemoryError) instead of
             // delivering them to the error consumer, wrap it into a runtime exception
             // so it is handled as a share failure

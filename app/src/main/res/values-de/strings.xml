@@ -89,6 +89,7 @@
     <string name="restoring_progress">Bearbeitungen werden wiederhergestellt…</string>
     <string name="brush_size">Pinselgröße</string>
     <string name="undo">Rückgängig</string>
+    <string name="redo">Wiederholen</string>
     <string name="reset">Zurücksetzen</string>
     <string name="apply_history_full">Der Verlauf ist voll. Speichern oder teilen Sie das Ergebnis, um eine neue Bearbeitung zu starten.</string>
     <string name="error_insufficient_memory">Nicht genügend Arbeitsspeicher, um dieses Bild zu verarbeiten</string>
@@ -128,6 +129,7 @@
     <string name="photo_restore_msg_effective_scale">Die Eingabe wird vor der 4×-Hochskalierung auf %1$d px verkleinert; effektive Vergrößerung %2$s×.</string>
     <string name="photo_restore_upscale">4× hochskalieren</string>
     <string name="photo_restore_undo">Rückgängig (%1$d)</string>
+    <string name="photo_restore_redo">Wiederholen (%1$d)</string>
     <string name="photo_restore_upscaling_progress">Hochskalierung… dies kann eine Weile dauern</string>
     <string name="photo_restore_full_res_upscale_progress">Hochskalierung in voller Auflösung…</string>
     <string name="photo_restore_error_upscale_failed">Hochskalieren fehlgeschlagen</string>

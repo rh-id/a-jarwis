@@ -93,6 +93,7 @@
     <string name="restoring_progress">Restoring edits…</string>
     <string name="brush_size">Brush size</string>
     <string name="undo">Undo</string>
+    <string name="redo">Redo</string>
     <string name="reset">Reset</string>
     <string name="apply_history_full">The erase history is full. Save or share the result to start a new edit.</string>
     <string name="error_insufficient_memory">Not enough memory to process this image</string>
@@ -132,6 +133,7 @@
     <string name="photo_restore_msg_effective_scale">Input will be resized to %1$d px before the 4× upscale; effective magnification %2$s×.</string>
     <string name="photo_restore_upscale">Upscale 4×</string>
     <string name="photo_restore_undo">Undo (%1$d)</string>
+    <string name="photo_restore_redo">Redo (%1$d)</string>
     <string name="photo_restore_upscaling_progress">Upscaling… this can take a while</string>
     <string name="photo_restore_full_res_upscale_progress">Upscaling at full resolution…</string>
     <string name="photo_restore_error_upscale_failed">Upscaling failed</string>

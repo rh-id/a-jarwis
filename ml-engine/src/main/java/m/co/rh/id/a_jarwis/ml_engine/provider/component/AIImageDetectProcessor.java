@@ -14,6 +14,8 @@ import org.opencv.imgproc.Imgproc;
 import java.util.ArrayList;
 import java.util.List;
 
+import m.co.rh.id.a_jarwis.ml_engine.model.CancelledCheck;
+import m.co.rh.id.a_jarwis.ml_engine.model.PipelineCancelledException;
 import m.co.rh.id.alogger.ILogger;
 
 /**
@@ -36,7 +38,8 @@ import m.co.rh.id.alogger.ILogger;
  * crop to 384x384, per-channel (x/255 - mean) / std with the CLIP values.
  * It emits ONE logit (num_labels=1, a sigmoid head).
  * <p>
- * The contract of {@link #classify(Bitmap)} is the probability that the
+ * The contract of {@link #classify(Bitmap, CancelledCheck)} is the
+ * probability that the
  * image is AI-generated: pFake in 0..1 (the sigmoid of the single output
  * logit), 1 - pFake is the real probability. The threshold policy (which
  * pFake counts as AI-generated) is deliberately NOT part of this
@@ -65,7 +68,8 @@ import m.co.rh.id.alogger.ILogger;
  * <p>
  * FINAL VERDICT (round 2): GO — the model shipped.
  * <p>
- * A processor instance must never have its {@link #classify(Bitmap)}
+ * A processor instance must never have its
+ * {@link #classify(Bitmap, CancelledCheck)}
  * invoked concurrently, callers are expected to serialize their calls on
  * one instance (e.g. through a single-thread executor). Once
  * {@link #release()} is invoked the instance is dead: it must be discarded
@@ -111,11 +115,16 @@ class AIImageDetectProcessor extends NetProcessor {
      * Classify the given bitmap: probability that the image is AI-generated.
      *
      * @param input bitmap to be classified, never recycled by this method
+     * @param cancelled abort hook, checked immediately before the single
+     * native forward so a dead consumer can stop the pipeline (throws
+     * PipelineCancelledException — the finally below releases every Mat,
+     * the cached net is never released here)
      * @return pFake in 0..1, the sigmoid of the model's single output logit
      * (the probability of the AI-generated class), 1 - result is the
      * probability of the real class
      */
-    public synchronized float classify(Bitmap input) {
+    public synchronized float classify(Bitmap input,
+                                       CancelledCheck cancelled) {
         checkNotReleased();
         Mat rgba = null;
         Mat rgb = null;
@@ -177,6 +186,13 @@ class AIImageDetectProcessor extends NetProcessor {
             blob = Dnn.blobFromImage(normalized, 1.0,
                     new Size(MODEL_INPUT_SIZE, MODEL_INPUT_SIZE),
                     new Scalar(0, 0, 0), false, false);
+            // the cancel checkpoint fires immediately before the single
+            // native forward (the finally below releases every Mat)
+            if (cancelled.isCancelled()) {
+                throw new PipelineCancelledException(
+                        "AI image detection aborted: the consumer is"
+                                + " cancelled");
+            }
             mModelNet.setInput(blob);
             output = mModelNet.forward();
             float[] logits = new float[LOGIT_COUNT];

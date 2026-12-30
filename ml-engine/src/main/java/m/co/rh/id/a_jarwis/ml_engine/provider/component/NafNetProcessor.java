@@ -17,6 +17,8 @@ import org.opencv.imgproc.Imgproc;
 import java.util.ArrayList;
 import java.util.List;
 
+import m.co.rh.id.a_jarwis.ml_engine.model.CancelledCheck;
+import m.co.rh.id.a_jarwis.ml_engine.model.PipelineCancelledException;
 import m.co.rh.id.a_jarwis.ml_engine.model.ProgressListener;
 import m.co.rh.id.alogger.ILogger;
 
@@ -47,8 +49,8 @@ import m.co.rh.id.alogger.ILogger;
  * <p>
  * Forward RSS scales at ~8.3 KB per input pixel — never run native-
  * resolution single-shot (lmkd death), hence the mandatory cap of
- * {@link #process(Bitmap, int)} and the tiles of
- * {@link #processTiled(Bitmap, int, int, ProgressListener)}.
+ * {@link #process(Bitmap, int, CancelledCheck)} and the tiles of
+ * {@link #processTiled(Bitmap, int, int, ProgressListener, CancelledCheck)}.
  * 64-bit only (32-bit SIGSEGVs in TBB); a released instance is dead.
  */
 class NafNetProcessor extends NetProcessor {
@@ -149,9 +151,13 @@ class NafNetProcessor extends NetProcessor {
      *
      * @param input bitmap to be deblurred, never recycled
      * @param maxWorkingSide longest-side cap, clamped to {@link #MAX_WORKING_SIDE}
+     * @param cancelled abort hook, checked before the single forward so a
+     * dead consumer can stop the pipeline (throws
+     * PipelineCancelledException)
      * @return the deblurred bitmap at the input's dimensions, caller owns
      */
-    public synchronized Bitmap process(Bitmap input, int maxWorkingSide) {
+    public synchronized Bitmap process(Bitmap input, int maxWorkingSide,
+                                       CancelledCheck cancelled) {
         checkNotReleased();
         if (maxWorkingSide <= 0) {
             throw new IllegalArgumentException("maxWorkingSide must be"
@@ -185,6 +191,13 @@ class NafNetProcessor extends NetProcessor {
                         new Size(Math.max(1, Math.round(rgb.cols() * scale)),
                                 Math.max(1, Math.round(rgb.rows() * scale))));
                 working = scaled;
+            }
+            // the cancel checkpoint fires before the single native forward:
+            // the finally below releases every Mat, the cached net is never
+            // released here (teardown poison, see the class javadoc)
+            if (cancelled.isCancelled()) {
+                throw new PipelineCancelledException(
+                        "NAFNet deblur aborted: the consumer is cancelled");
             }
             deblurred = forwardRgb(working);
             // resize the deblurred working image back to the INPUT dims so
@@ -245,11 +258,15 @@ class NafNetProcessor extends NetProcessor {
      * @param listener per-tile progress (done, total), may be null; runs
      * on the caller's thread while the monitor is held (see
      * {@link ProgressListener})
+     * @param cancelled abort hook, checked at the top of every tile
+     * iteration so a dead consumer can stop the grid before the next tile
+     * forward (throws PipelineCancelledException)
      * @return the deblurred bitmap at the input's dimensions, caller owns
      */
     public synchronized Bitmap processTiled(Bitmap input, int tileSize,
                                             int overlap,
-                                            ProgressListener listener) {
+                                            ProgressListener listener,
+                                            CancelledCheck cancelled) {
         checkNotReleased();
         if (tileSize <= 0) {
             throw new IllegalArgumentException("tileSize must be positive, got "
@@ -307,6 +324,18 @@ class NafNetProcessor extends NetProcessor {
             int done = 0;
             for (int tileTop = 0; tileTop < height; tileTop += step) {
                 for (int tileLeft = 0; tileLeft < width; tileLeft += step) {
+                    if (cancelled.isCancelled()) {
+                        // the consumer was disposed mid-grid: abort BEFORE
+                        // the next tile forward (the per-tile finally above
+                        // released the previous tile's Mats, the outer
+                        // catch/finally release the accumulators; the cached
+                        // net itself is never released here — teardown poison,
+                        // see the class javadoc; the disposed Rx chain never
+                        // delivers this to the dead consumer)
+                        throw new PipelineCancelledException(
+                                "NAFNet deblur aborted: the consumer is"
+                                        + " cancelled");
+                    }
                     int clipWidth = Math.min(effectiveTileSize,
                             width - tileLeft);
                     int clipHeight = Math.min(effectiveTileSize,
@@ -441,7 +470,7 @@ class NafNetProcessor extends NetProcessor {
      * alpha of 255. NEVER bulk get/put on the n-dimensional blob: the
      * OpenCV 5.0.0.1 bindings transfer zeros for n-dim Mats — pixels
      * leave the blob only via imagesFromBlob; memory-pressured forwards
-     * are rethrown AS-IS (see {@link #process(Bitmap, int)}).
+     * are rethrown AS-IS (see {@link #process(Bitmap, int, CancelledCheck)}).
      *
      * @param rgb RGB CV_8UC3 input, released by the caller
      * @return the deblurred RGB CV_8UC3 image at the same dimensions

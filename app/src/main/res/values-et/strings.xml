@@ -89,6 +89,7 @@
     <string name="restoring_progress">Muudatuste taastamine…</string>
     <string name="brush_size">Harja suurus</string>
     <string name="undo">Võta tagasi</string>
+    <string name="redo">Tee uuesti</string>
     <string name="reset">Lähtesta</string>
     <string name="apply_history_full">Ajalugu on täis. Salvesta või jaga tulemust, et alustada uut muudatust.</string>
     <string name="error_insufficient_memory">Mälu ei piisa selle pildi töötlemiseks</string>
@@ -128,6 +129,7 @@
     <string name="photo_restore_msg_effective_scale">Sisend muudetakse enne 4× suuendust suurusele %1$d px; efektiivne suurendus on %2$s×.</string>
     <string name="photo_restore_upscale">Suuenda 4×</string>
     <string name="photo_restore_undo">Võta tagasi (%1$d)</string>
+    <string name="photo_restore_redo">Tee uuesti (%1$d)</string>
     <string name="photo_restore_upscaling_progress">Suuendamine… see võib võtta aega</string>
     <string name="photo_restore_full_res_upscale_progress">Suuendamine täielahenduses…</string>
     <string name="photo_restore_error_upscale_failed">Suuendamine ebaõnnestus</string>

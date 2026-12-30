@@ -14,6 +14,8 @@ import org.opencv.imgproc.Imgproc;
 import java.util.ArrayList;
 import java.util.List;
 
+import m.co.rh.id.a_jarwis.ml_engine.model.CancelledCheck;
+import m.co.rh.id.a_jarwis.ml_engine.model.PipelineCancelledException;
 import m.co.rh.id.alogger.ILogger;
 
 /**
@@ -30,12 +32,12 @@ import m.co.rh.id.alogger.ILogger;
  * logits) would compress the whole mask into the 0.27..0.73 gray ghost
  * range and break both compositing modes.
  * <p>
- * A processor instance must never have its {@link #computeMask(Bitmap)}
- * invoked concurrently, callers are expected to serialize their calls on one
- * instance (e.g. through a single-thread executor). Once
- * {@link #release()} is invoked the instance is dead: it must be discarded
- * and never used again, the {@link MLEngineInstance} cache recreates a fresh
- * processor on demand.
+ * A processor instance must never have its
+ * {@link #computeMask(Bitmap, CancelledCheck)} invoked concurrently, callers
+ * are expected to serialize their calls on one instance (e.g. through a
+ * single-thread executor). Once {@link #release()} is invoked the instance
+ * is dead: it must be discarded and never used again, the
+ * {@link MLEngineInstance} cache recreates a fresh processor on demand.
  */
 class PersonSegProcessor extends NetProcessor {
     private static final String TAG = "PersonSegProcessor";
@@ -61,10 +63,15 @@ class PersonSegProcessor extends NetProcessor {
      * Compute the soft alpha mask of the person in the given bitmap.
      *
      * @param input bitmap to be segmented, never recycled by this method
+     * @param cancelled abort hook, checked immediately before the single
+     * native forward so a dead consumer can stop the pipeline (throws
+     * PipelineCancelledException — the blob released on the abort path, the
+     * cached net is never released here)
      * @return the native mask Mat (CV_8U single channel) matching the input
      * dimensions, the caller owns it and must release() it
      */
-    public synchronized Mat computeMask(Bitmap input) {
+    public synchronized Mat computeMask(Bitmap input,
+                                        CancelledCheck cancelled) {
         checkNotReleased();
         int width = input.getWidth();
         int height = input.getHeight();
@@ -82,6 +89,15 @@ class PersonSegProcessor extends NetProcessor {
                 new Size(MODEL_INPUT_SIZE, MODEL_INPUT_SIZE), NORMALIZE_MEAN,
                 false, false);
         rgb.release();
+        // the cancel checkpoint fires immediately before the native forward;
+        // this method releases its Mats inline (no try/finally), so the only
+        // live Mat at this point (the blob) is released on the abort path
+        if (cancelled.isCancelled()) {
+            blob.release();
+            throw new PipelineCancelledException(
+                    "PersonSeg segmentation aborted: the consumer is"
+                            + " cancelled");
+        }
         mModelNet.setInput(blob);
         Mat output = mModelNet.forward();
         blob.release();

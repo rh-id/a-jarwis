@@ -69,7 +69,7 @@ public class AIDetectEngine {
      * 1 - result is the probability of the real class
      */
     public float classify(Bitmap input) {
-        return mMLEngine.get().getAIImageDetectProcessor().classify(input);
+        return mMLEngine.get().getAIImageDetectProcessor().classify(input, () -> false);
     }
 
     /**

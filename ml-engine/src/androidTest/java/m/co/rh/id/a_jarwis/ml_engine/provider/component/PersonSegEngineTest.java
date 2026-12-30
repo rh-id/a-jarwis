@@ -372,7 +372,7 @@ public class PersonSegEngineTest {
         Bitmap input = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888);
         input.eraseColor(Color.RED);
         try {
-            Mat mask = processor.computeMask(input);
+            Mat mask = processor.computeMask(input, () -> false);
             try {
                 assertNotNull(mask);
             } finally {
@@ -381,7 +381,7 @@ public class PersonSegEngineTest {
             }
             processor.release();
             try {
-                processor.computeMask(input);
+                processor.computeMask(input, () -> false);
                 fail("a released processor must refuse inference");
             } catch (IllegalStateException expected) {
                 // the documented released-processor contract

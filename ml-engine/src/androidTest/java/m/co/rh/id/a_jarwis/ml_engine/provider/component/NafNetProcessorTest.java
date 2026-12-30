@@ -2,6 +2,7 @@ package m.co.rh.id.a_jarwis.ml_engine.provider.component;
 
 import static junit.framework.TestCase.assertNotNull;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
@@ -21,6 +22,8 @@ import org.junit.runner.RunWith;
 import java.io.IOException;
 import java.io.InputStream;
 
+import m.co.rh.id.a_jarwis.ml_engine.model.PipelineCancelledException;
+import m.co.rh.id.a_jarwis.ml_engine.model.ProgressListener;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.MLEngineInstance.ModelType;
 import m.co.rh.id.a_jarwis.ml_engine.provider.MLEngineTestProviderModule;
 import m.co.rh.id.a_jarwis.ml_engine.test.R;
@@ -130,7 +133,7 @@ public class NafNetProcessorTest {
             input = decodeRaw(R.raw.photo_restore_blur_input);
             expected = decodeRaw(R.raw.photo_restore_blur_expected);
             logHeap("deblurMatches before forward (512px working res)");
-            result = mProcessor.process(input, 512);
+            result = mProcessor.process(input, 512, () -> false);
             logHeap("deblurMatches after forward");
             assertEquals("output must keep the input width",
                     input.getWidth(), result.getWidth());
@@ -191,8 +194,8 @@ public class NafNetProcessorTest {
             // 128x128 (no downscale), the tiled path decomposes the same
             // input into 4 overlapping tiles (2x2 grid, step 80, the edge
             // tiles padded by replication)
-            singleShot = mProcessor.process(input, SMALL_INPUT_SIDE);
-            tiled = mProcessor.processTiled(input, 96, 16, null);
+            singleShot = mProcessor.process(input, SMALL_INPUT_SIDE, () -> false);
+            tiled = mProcessor.processTiled(input, 96, 16, null, () -> false);
             assertEquals("tiled output must keep the input width",
                     input.getWidth(), tiled.getWidth());
             assertEquals("tiled output must keep the input height",
@@ -240,7 +243,7 @@ public class NafNetProcessorTest {
                     SMALL_INPUT_SIDE, true);
             // forward 1: small shape
             logHeap("repeatCycles before forward 1 (128px)");
-            output1 = mProcessor.process(input128, SMALL_INPUT_SIDE);
+            output1 = mProcessor.process(input128, SMALL_INPUT_SIDE, () -> false);
             logHeap("repeatCycles after forward 1");
             assertNotNull("forward 1 produced no output", output1);
             assertEquals("forward 1 must keep the input width",
@@ -249,7 +252,7 @@ public class NafNetProcessorTest {
                     input128.getHeight(), output1.getHeight());
             // forward 2: the big shape (fixture at the 512 px working cap)
             logHeap("repeatCycles before forward 2 (512px working res)");
-            output2 = mProcessor.process(source, 512);
+            output2 = mProcessor.process(source, 512, () -> false);
             logHeap("repeatCycles after forward 2");
             assertNotNull("forward 2 produced no output", output2);
             assertEquals("forward 2 must keep the input width",
@@ -258,7 +261,7 @@ public class NafNetProcessorTest {
                     source.getHeight(), output2.getHeight());
             // forward 3: back to the small shape on the same net
             logHeap("repeatCycles before forward 3 (128px)");
-            output3 = mProcessor.process(input128, SMALL_INPUT_SIDE);
+            output3 = mProcessor.process(input128, SMALL_INPUT_SIDE, () -> false);
             logHeap("repeatCycles after forward 3");
             assertNotNull("forward 3 produced no output", output3);
             assertEquals("forward 3 must keep the input width",
@@ -285,6 +288,66 @@ public class NafNetProcessorTest {
     }
 
     /**
+     * Midway cancel: the CancelledCheck flips true from the FIRST tile's
+     * onProgress callback, the grid must abort at the next tile head with
+     * {@link PipelineCancelledException} — and the SAME cached processor
+     * must still forward normally right after. The abort path never
+     * releases the net (teardown-poison law), so the app-lifetime
+     * processor survives a cancel with its cache intact.
+     */
+    @Test
+    public void nafnetProcessor_midwayCancelLeavesCachedNetUsable() {
+        logHeap("midwayCancel start");
+        Bitmap source = null;
+        Bitmap input = null;
+        Bitmap result = null;
+        try {
+            source = decodeRaw(R.raw.photo_restore_blur_input);
+            input = Bitmap.createScaledBitmap(source, SMALL_INPUT_SIDE,
+                    SMALL_INPUT_SIDE, true);
+            // flips true from the first progress callback: the abort fires
+            // at the head of the SECOND tile iteration (the 2x2 grid has
+            // 4 tiles at step 80)
+            boolean[] cancelledAfterFirstTile = {false};
+            ProgressListener cancelAfterFirstTile = (done, total) -> {
+                if (done >= 1) {
+                    cancelledAfterFirstTile[0] = true;
+                }
+            };
+            // the lambda needs an effectively final view of the input
+            final Bitmap midwayInput = input;
+            assertThrows(PipelineCancelledException.class,
+                    () -> mProcessor.processTiled(midwayInput, 96, 16,
+                            cancelAfterFirstTile,
+                            () -> cancelledAfterFirstTile[0]));
+            assertTrue("the cancel must have been flagged by the progress"
+                            + " callback before the abort",
+                    cancelledAfterFirstTile[0]);
+            logHeap("midwayCancel after aborted forward");
+            // teardown-poison law proof: the SAME cached net must still
+            // forward normally after the abort (the cancel path released
+            // nothing)
+            result = mProcessor.process(input, SMALL_INPUT_SIDE, () -> false);
+            assertNotNull("post-cancel normal forward produced no output",
+                    result);
+            assertEquals("output must keep the input width",
+                    input.getWidth(), result.getWidth());
+            assertEquals("output must keep the input height",
+                    input.getHeight(), result.getHeight());
+        } finally {
+            if (result != null) {
+                result.recycle();
+            }
+            if (input != null) {
+                input.recycle();
+            }
+            if (source != null) {
+                source.recycle();
+            }
+        }
+    }
+
+    /**
      * Cap-vs-quality table: PSNR at every suggested cap, logged under
      * NafNetMem; only the 512 entry is asserted (floor + R/B guard).
      */
@@ -300,7 +363,7 @@ public class NafNetProcessorTest {
                 Bitmap result = null;
                 try {
                     logHeap("qualityCapSweep before forward cap=" + cap);
-                    result = mProcessor.process(source, cap);
+                    result = mProcessor.process(source, cap, () -> false);
                     logHeap("qualityCapSweep after forward cap=" + cap);
                     assertEquals("output must keep the input width",
                             source.getWidth(), result.getWidth());

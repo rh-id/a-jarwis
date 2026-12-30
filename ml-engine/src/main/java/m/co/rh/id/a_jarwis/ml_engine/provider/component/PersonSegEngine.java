@@ -100,7 +100,8 @@ public class PersonSegEngine implements ProviderDisposable {
      * @return the mask handle, the caller owns it and must release() it
      */
     public PersonSegMask computeMask(Bitmap bitmap) {
-        return new PersonSegMask(mMLEngine.get().getPersonSegProcessor().computeMask(bitmap));
+        return new PersonSegMask(mMLEngine.get().getPersonSegProcessor()
+                .computeMask(bitmap, () -> false));
     }
 
     /**

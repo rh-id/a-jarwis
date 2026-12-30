@@ -85,7 +85,7 @@ public class DepthProcessorTest {
     public void computeDepth_matchesInputDimensionsAndRange() throws Exception {
         Bitmap bitmap = decodeTestImage(R.raw.landscape);
         DepthProcessor processor = cachedProcessor();
-        Mat depth = processor.computeDepth(bitmap);
+        Mat depth = processor.computeDepth(bitmap, () -> false);
         try {
             assertEquals(bitmap.getWidth(), depth.cols());
             assertEquals(bitmap.getHeight(), depth.rows());
@@ -132,7 +132,7 @@ public class DepthProcessorTest {
         Bitmap bitmap = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888);
         bitmap.eraseColor(Color.RED);
         DepthProcessor processor = cachedProcessor();
-        Mat depth = processor.computeDepth(bitmap);
+        Mat depth = processor.computeDepth(bitmap, () -> false);
         try {
             assertEquals(bitmap.getWidth(), depth.cols());
             assertEquals(bitmap.getHeight(), depth.rows());

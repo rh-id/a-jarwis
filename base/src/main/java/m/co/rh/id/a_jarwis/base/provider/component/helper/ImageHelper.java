@@ -413,6 +413,37 @@ public class ImageHelper {
         if (bitmap == null) {
             throw new IOException("Failed to decode image: " + content);
         }
+        if (bitmap.getConfig() != Bitmap.Config.ARGB_8888) {
+            // inPreferredConfig is only a HINT: on API 36 a 16-bit-depth PNG
+            // decodes to a wider config, and OpenCV's Utils.bitmapToMat
+            // asserts the bitmap's AndroidBitmap format to be RGBA_8888 or
+            // RGB_565 (anything else surfaces as a CvException that breaks
+            // every OpenCV editor for such an input). Normalize here at the
+            // shared choke point of both decode entry points so every caller
+            // hands out an ARGB_8888 bitmap.
+            mLogger.get().d(TAG,
+                    "Decoded config " + bitmap.getConfig()
+                            + " is not ARGB_8888, normalizing: " + content);
+            Bitmap normalized;
+            try {
+                normalized = bitmap.copy(Bitmap.Config.ARGB_8888, false);
+            } catch (OutOfMemoryError error) {
+                // release the failed attempt eagerly so the OOM retry loops
+                // in decodeFullBitmap / decodeDownscaledBitmap don't leave
+                // this bitmap around for GC while retrying with a smaller
+                // inSampleSize
+                bitmap.recycle();
+                throw error;
+            }
+            if (normalized == null) {
+                // copy() is documented to return null on failure
+                bitmap.recycle();
+                throw new IOException("Failed to copy decoded image to "
+                        + Bitmap.Config.ARGB_8888 + ": " + content);
+            }
+            bitmap.recycle();
+            bitmap = normalized;
+        }
         // apply the EXIF orientation (a combination of rotation and mirroring)
         // so the bitmap pixels match what the user sees on the gallery
         Matrix matrix = new Matrix();

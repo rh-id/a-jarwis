@@ -89,6 +89,7 @@
     <string name="restoring_progress">Memulihkan hasil edit…</string>
     <string name="brush_size">Ukuran kuas</string>
     <string name="undo">Urungkan</string>
+    <string name="redo">Ulangi</string>
     <string name="reset">Setel ulang</string>
     <string name="apply_history_full">Riwayat sudah penuh. Simpan atau bagikan hasilnya untuk memulai edit baru.</string>
     <string name="error_insufficient_memory">Memori tidak cukup untuk memproses gambar ini</string>
@@ -128,6 +129,7 @@
     <string name="photo_restore_msg_effective_scale">Input akan diubah ke %1$d px sebelum pembesaran 4×; perbesaran efektif %2$s×.</string>
     <string name="photo_restore_upscale">Perbesar 4×</string>
     <string name="photo_restore_undo">Urungkan (%1$d)</string>
+    <string name="photo_restore_redo">Ulangi (%1$d)</string>
     <string name="photo_restore_upscaling_progress">Memperbesar… ini bisa memakan waktu</string>
     <string name="photo_restore_full_res_upscale_progress">Memperbesar resolusi penuh…</string>
     <string name="photo_restore_error_upscale_failed">Gagal memperbesar</string>

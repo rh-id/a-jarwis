@@ -89,6 +89,7 @@
     <string name="restoring_progress">Restauration des modifications…</string>
     <string name="brush_size">Taille du pinceau</string>
     <string name="undo">Annuler</string>
+    <string name="redo">Rétablir</string>
     <string name="reset">Réinitialiser</string>
     <string name="apply_history_full">L\'historique est plein. Enregistrez ou partagez le résultat pour commencer une nouvelle modification.</string>
     <string name="error_insufficient_memory">Mémoire insuffisante pour traiter cette image</string>
@@ -128,6 +129,7 @@
     <string name="photo_restore_msg_effective_scale">L\'entrée sera redimensionnée à %1$d px avant l\'agrandissement 4× ; grossissement effectif %2$s×.</string>
     <string name="photo_restore_upscale">Agrandir 4×</string>
     <string name="photo_restore_undo">Annuler (%1$d)</string>
+    <string name="photo_restore_redo">Rétablir (%1$d)</string>
     <string name="photo_restore_upscaling_progress">Agrandissement… cela peut prendre du temps</string>
     <string name="photo_restore_full_res_upscale_progress">Agrandissement en pleine résolution…</string>
     <string name="photo_restore_error_upscale_failed">Échec de l\'agrandissement</string>

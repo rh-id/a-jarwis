@@ -461,7 +461,7 @@ public class DepthEngineTest {
         Bitmap input = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888);
         input.eraseColor(Color.RED);
         try {
-            Mat depth = processor.computeDepth(input);
+            Mat depth = processor.computeDepth(input, () -> false);
             try {
                 assertNotNull(depth);
             } finally {
@@ -470,7 +470,7 @@ public class DepthEngineTest {
             }
             processor.release();
             try {
-                processor.computeDepth(input);
+                processor.computeDepth(input, () -> false);
                 fail("a released processor must refuse inference");
             } catch (IllegalStateException expected) {
                 // the documented released-processor contract

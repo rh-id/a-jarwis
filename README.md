@@ -77,7 +77,7 @@ This is AI utility app for Android device, it basically uses AI model directly o
         (downloaded on demand)</li>
     <li>The segmented object is inpainted away with the on-device LaMa model so the
         background fills the hole</li>
-    <li>Multiple erases per photo (adjust the strokes and re-detect, undo/reset for
+    <li>Multiple erases per photo (adjust the strokes and re-detect, undo/redo/reset for
         the current marking), the full resolution result is rebuilt on save/share</li>
 </ul>
 
@@ -159,6 +159,9 @@ This is AI utility app for Android device, it basically uses AI model directly o
     <li>64-bit devices only — the NAFNet forward memory footprint makes 32-bit unsafe, the
         feature is refused with a notice there</li>
     <li>Restore passes stack: a deblurred result can be restored again for stronger effect</li>
+    <li>Long restores show a progress dialog with cancel, and completed restores support
+        undo/redo in the editor — an undone restore is kept and re-applied without
+        re-running the model</li>
 </ul>
 
 ### Image Upscale (Super Resolution)
@@ -169,6 +172,9 @@ This is AI utility app for Android device, it basically uses AI model directly o
         seams so large photos stay memory-safe</li>
     <li>Stacks with Photo Restore: upscale a deblurred photo (or deblur an upscaled one) in
         the same editor</li>
+    <li>Long upscale passes show a progress dialog with cancel, and completed upscales
+        support undo/redo in the editor — an undone upscale is kept and re-applied without
+        re-running the model</li>
 </ul>
 
 ### Settings & Theming

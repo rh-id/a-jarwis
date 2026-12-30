@@ -31,6 +31,8 @@
 ## Background work (WorkManager) — model download only
 - WorkManager is ONLY `ModelDownloadWorker`: unique-per-model (`ExistingWorkPolicy.KEEP`), network-constrained, retry/backoff; UI observes via `ModelDownloadDialog` + `ModelChangeNotifier` hot flows
 - Interactive ML features run synchronously in the editor pages (FaceEditorPage/StyleEditorPage) on `Schedulers.from(mExecutorService)` with a modal progress dialog as busy-guard — no background workers, no command layer
+- Cancellable long operations: every `EditorProgressDialog.show` passes the 4-arg cancel Runnable — checkpoint-backed pipelines use a FRESH per-pipeline `AtomicBoolean` (engine lambda `() -> mIsDisposed || flag.get()`; cancel click = set flag + hide, NEVER dispose-first — the delivered `PipelineCancelledException` drives the silent restore), checkpoint-less ops dispose-only; rethrow `PipelineCancelledException` UNWRAPPED before every generic catch (else cancels surface as wrong failure toasts or degraded committed state)
+- Undo/redo: `ui/component/UndoRedoStacks<T extends Serializable>`; new committed ops CLEAR the redo stack; stacks persist inside the serializable EditorState and need BOTH a field initializer AND a `readObject` guard (deserialization skips initializers — missing initializer = fresh-page NPE, live-caught); batch-id coordinated pops for multi-image bulk ops (see `mem:app/core`)
 
 ## Logging
 - Always `ILogger` from Provider (composite: Logcat + file + toast); logs stay locale-stable (English or ids — NEVER localized resource strings, e.g. StoragePage logs `entry.modelId`, ModelDownloader logs the English `getDisplayName()`)

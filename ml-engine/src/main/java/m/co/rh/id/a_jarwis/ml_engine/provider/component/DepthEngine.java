@@ -129,7 +129,7 @@ public class DepthEngine implements ProviderDisposable {
         Mat depth = mDepthCache.get(cacheKey);
         if (depth == null) {
             depth = mMLEngine.get().getDepthProcessor()
-                    .computeDepth(bitmap);
+                    .computeDepth(bitmap, () -> false);
             // two reads of the same key can infer concurrently (e.g. two
             // images changed close together), putIfAbsent keeps the first
             // map and the loser copy is discarded

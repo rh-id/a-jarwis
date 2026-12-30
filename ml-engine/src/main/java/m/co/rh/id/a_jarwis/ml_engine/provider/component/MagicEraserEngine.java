@@ -21,6 +21,7 @@ import java.util.Map;
 import m.co.rh.id.a_jarwis.ml_engine.model.CensorConfig;
 import m.co.rh.id.a_jarwis.ml_engine.model.CancelledCheck;
 import m.co.rh.id.a_jarwis.ml_engine.model.EditorStroke;
+import m.co.rh.id.a_jarwis.ml_engine.model.PipelineCancelledException;
 import m.co.rh.id.a_jarwis.ml_engine.model.StrokeBatch;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.MLEngineInstance.ModelType;
 import m.co.rh.id.aprovider.Provider;
@@ -846,6 +847,9 @@ public class MagicEraserEngine {
      *                     a dead consumer can stop the pipeline
      * @return the erase result, its bitmap is caller owned (null with
      * noObject set when the segmentation found no object)
+     * @throws PipelineCancelledException when cancelled reports the consumer
+     * is gone — a silent abort, consumers must not treat it as a failure
+     * (no toast, no retry)
      */
     public EraseObjectResult eraseObject(Bitmap preview, List<StrokeBatch> history,
                                          ArrayList<EditorStroke> strokes,
@@ -866,9 +870,10 @@ public class MagicEraserEngine {
                     // before the SAM forward re-parses the released net into
                     // the app-scoped processor cache nobody will release
                     // anymore (the finally below releases the mask and the
-                    // preview; the disposed Rx chain never delivers the
-                    // failure to the dead consumer)
-                    throw new IllegalStateException(
+                    // preview; the disposed Rx chain never delivers this to
+                    // the dead consumer, the app-scoped Rx error handler
+                    // swallows it as a cancel, NOT a failure)
+                    throw new PipelineCancelledException(
                             "MagicEraserEngine erase aborted: the consumer is cancelled");
                 }
                 mask = computeObjectMask(preview, strokes);
@@ -884,9 +889,10 @@ public class MagicEraserEngine {
                 // before the LaMa forward re-parses the released net into
                 // the app-scoped processor cache nobody will release
                 // anymore (the finally below releases the mask and the
-                // preview; the disposed Rx chain never delivers the failure
-                // to the dead consumer)
-                throw new IllegalStateException(
+                // preview; the disposed Rx chain never delivers this to
+                // the dead consumer, the app-scoped Rx error handler
+                // swallows it as a cancel, NOT a failure)
+                throw new PipelineCancelledException(
                         "MagicEraserEngine erase aborted: the consumer is cancelled");
             }
             return new EraseObjectResult(eraseRegion(preview, mask), false);
@@ -914,6 +920,10 @@ public class MagicEraserEngine {
      * @param cancelled abort hook, checked at the top of every iteration so
      *                  a dead consumer can stop the replay
      * @return the replayed bitmap, caller owned
+     * @throws PipelineCancelledException when cancelled reports the consumer
+     * is gone — rethrown UNWRAPPED by the catch block (never the generic
+     * failure wrap), a silent abort, consumers must not treat it as a
+     * failure (no toast, no retry)
      */
     public Bitmap applyBatches(Bitmap base, List<StrokeBatch> batches,
                                CancelledCheck cancelled) {
@@ -925,8 +935,10 @@ public class MagicEraserEngine {
                     // next native run re-parses the nets into the app-scoped
                     // processor cache nobody will release anymore (the catch
                     // below recycles the current bitmap; the disposed Rx
-                    // chain never delivers the failure to the dead consumer)
-                    throw new IllegalStateException(
+                    // chain never delivers this to the dead consumer, the
+                    // app-scoped Rx error handler swallows it as a cancel,
+                    // NOT a failure)
+                    throw new PipelineCancelledException(
                             "MagicEraserEngine batch replay aborted: the consumer is cancelled");
                 }
                 MagicEraserMask mask =
@@ -946,6 +958,12 @@ public class MagicEraserEngine {
                 }
             }
             return current;
+        } catch (PipelineCancelledException e) {
+            // a cancel abort is a silent abort, NOT a pipeline failure:
+            // recycle the intermediate and rethrow UNWRAPPED so it is never
+            // mistaken for (or re-wrapped into) a generic failure
+            current.recycle();
+            throw e;
         } catch (Exception | OutOfMemoryError e) {
             current.recycle();
             // RxJava rethrows fatal throwables (e.g. OutOfMemoryError) instead of

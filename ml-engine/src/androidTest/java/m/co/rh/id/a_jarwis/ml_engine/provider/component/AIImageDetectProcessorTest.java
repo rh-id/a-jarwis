@@ -79,12 +79,12 @@ public class AIImageDetectProcessorTest {
         Bitmap input = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888);
         input.eraseColor(Color.RED);
         try {
-            float pFake = processor.classify(input);
+            float pFake = processor.classify(input, () -> false);
             assertTrue("pFake must be finite in 0..1, got " + pFake,
                     !Float.isNaN(pFake) && pFake >= 0f && pFake <= 1f);
             processor.release();
             try {
-                processor.classify(input);
+                processor.classify(input, () -> false);
                 fail("a released processor must refuse inference");
             } catch (IllegalStateException expected) {
                 // the documented released-processor contract

@@ -61,8 +61,17 @@
                 android:id="@+id/button_undo"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_marginEnd="@dimen/text_margin"
                 android:layout_weight="1"
                 android:text="@string/photo_restore_undo"
+                android:visibility="gone" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/button_redo"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/photo_restore_redo"
                 android:visibility="gone" />
         </LinearLayout>
 

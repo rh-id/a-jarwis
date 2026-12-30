@@ -17,6 +17,8 @@ import org.opencv.imgproc.Imgproc;
 import java.util.ArrayList;
 import java.util.List;
 
+import m.co.rh.id.a_jarwis.ml_engine.model.CancelledCheck;
+import m.co.rh.id.a_jarwis.ml_engine.model.PipelineCancelledException;
 import m.co.rh.id.a_jarwis.ml_engine.model.ProgressListener;
 import m.co.rh.id.alogger.ILogger;
 
@@ -134,10 +136,14 @@ class Swin2srProcessor extends NetProcessor {
      * @param listener per-tile progress (done, total), may be null; runs
      * on the caller's thread while the monitor is held (see
      * {@link ProgressListener})
+     * @param cancelled abort hook, checked at the top of every tile
+     * iteration so a dead consumer can stop the grid before the next tile
+     * forward (throws PipelineCancelledException)
      * @return the upscaled bitmap at the input's dimensions, caller owns
      */
     public synchronized Bitmap process(Bitmap input, int maxWorkingSide,
-                                       ProgressListener listener) {
+                                       ProgressListener listener,
+                                       CancelledCheck cancelled) {
         checkNotReleased();
         if (maxWorkingSide <= 0) {
             throw new IllegalArgumentException("maxWorkingSide must be"
@@ -176,7 +182,7 @@ class Swin2srProcessor extends NetProcessor {
             // a quarter-tile cross-fade: fixed overlap of the preview
             // path (the save path's overlap is the caller's choice)
             canvas = upscaleCanvas(working, working.cols(), working.rows(),
-                    TILE_IN / 4, listener);
+                    TILE_IN / 4, listener, cancelled);
             // resize the upscaled working canvas back to the INPUT dims so
             // the result grids with the original image
             restored = new Mat();
@@ -234,10 +240,14 @@ class Swin2srProcessor extends NetProcessor {
      * @param listener per-tile progress (done, total), may be null; runs
      * on the caller's thread while the monitor is held (see
      * {@link ProgressListener})
+     * @param cancelled abort hook, checked at the top of every tile
+     * iteration so a dead consumer can stop the grid before the next tile
+     * forward (throws PipelineCancelledException)
      * @return the upscaled bitmap at 4x the input's dimensions, caller owns
      */
     public synchronized Bitmap processTiled(Bitmap input, int overlap,
-                                            ProgressListener listener) {
+                                            ProgressListener listener,
+                                            CancelledCheck cancelled) {
         checkNotReleased();
         if (overlap < 0 || overlap > TILE_IN / 2) {
             throw new IllegalArgumentException("overlap must be in"
@@ -264,7 +274,8 @@ class Swin2srProcessor extends NetProcessor {
             rgb = new Mat();
             Imgproc.cvtColor(rgba, rgb, Imgproc.COLOR_RGBA2RGB);
             // the merge runs at the input's own dims, its canvas is 4x
-            canvas = upscaleCanvas(rgb, width, height, overlap, listener);
+            canvas = upscaleCanvas(rgb, width, height, overlap, listener,
+                    cancelled);
             result = Bitmap.createBitmap(canvas.cols(), canvas.rows(),
                     Bitmap.Config.ARGB_8888);
             // NO channel swap: same verified CV_8UC3 RGB &lt;-&gt; ARGB_8888
@@ -292,11 +303,13 @@ class Swin2srProcessor extends NetProcessor {
 
     /**
      * The shared tiled merge behind {@link #process(Bitmap, int,
-     * ProgressListener)} and {@link #processTiled(Bitmap, int,
-     * ProgressListener)}: forwards a grid of 64x64 input tiles (step
-     * {@code TILE_IN - overlap}) and blends every 256x256 output tile into
-     * the 4x canvas (see the class javadoc). The returned canvas Mat is
-     * caller owned, all intermediates are released on every path.
+     * ProgressListener, CancelledCheck)} and {@link #processTiled(Bitmap,
+     * int, ProgressListener, CancelledCheck)}: forwards a grid of 64x64
+     * input tiles (step {@code TILE_IN - overlap}) and blends every 256x256
+     * output tile into the 4x canvas (see the class javadoc). The returned
+     * canvas Mat is caller owned, all intermediates are released on every
+     * path (including the cancel abort: the tile finally releases the tile
+     * Mats and the outer finally releases the accumulators).
      *
      * @param rgb RGB CV_8UC3 source image at width x height, released by
      * the caller
@@ -304,10 +317,17 @@ class Swin2srProcessor extends NetProcessor {
      * @param height source height, INPUT pixels
      * @param overlap tile overlap, INPUT pixels, in 0..{@link #TILE_IN}/2
      * @param listener per-tile progress, may be null, caller's thread
+     * @param cancelled abort hook, checked at the top of every tile
+     * iteration (a cancel flagged by the listener of an earlier tile stops
+     * the grid at the next iteration head), never released here — the
+     * cached net stays untouched on the abort path
      * @return the merged CV_8UC3 canvas at 4x the source dimensions
+     * @throws PipelineCancelledException when cancelled reports the
+     * consumer is gone
      */
     private Mat upscaleCanvas(Mat rgb, int width, int height, int overlap,
-                              ProgressListener listener) {
+                              ProgressListener listener,
+                              CancelledCheck cancelled) {
         // the forward grid steps at the INPUT resolution, all the blend
         // math happens on the 4x canvas (TileBlend UNITS CONTRACT)
         int outScale = TILE_OUT / TILE_IN;
@@ -345,6 +365,18 @@ class Swin2srProcessor extends NetProcessor {
             int done = 0;
             for (int tileTop = 0; tileTop < height; tileTop += step) {
                 for (int tileLeft = 0; tileLeft < width; tileLeft += step) {
+                    if (cancelled.isCancelled()) {
+                        // the consumer was disposed mid-grid: abort BEFORE
+                        // the next tile forward (the per-tile finally above
+                        // released the previous tile's Mats, the outer
+                        // catch/finally release the accumulators; the cached
+                        // net itself is never released here — teardown poison,
+                        // see the class javadoc; the disposed Rx chain never
+                        // delivers this to the dead consumer)
+                        throw new PipelineCancelledException(
+                                "Swin2SR upscale aborted: the consumer is"
+                                        + " cancelled");
+                    }
                     int clipWidth = Math.min(TILE_IN, width - tileLeft);
                     int clipHeight = Math.min(TILE_IN, height - tileTop);
                     int padRight = TILE_IN - clipWidth;
@@ -471,7 +503,7 @@ class Swin2srProcessor extends NetProcessor {
      * OpenCV 5.0.0.1 bindings transfer zeros for n-dim Mats — pixels
      * leave the blob only via imagesFromBlob; memory-pressured forwards
      * are rethrown AS-IS (see {@link #process(Bitmap, int,
-     * ProgressListener)}).
+     * ProgressListener, CancelledCheck)}).
      *
      * @param rgb RGB CV_8UC3 64x64 input tile, released by the caller
      * @return the upscaled RGB CV_8UC3 256x256 output tile

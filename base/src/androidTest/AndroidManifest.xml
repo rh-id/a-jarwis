@@ -16,7 +16,7 @@
          target is the :base test package (not the app package, whose
          manifest declaration is not part of this test build), so the
          permission is declared here and granted per run via UiAutomation
-         pm grant (see ImageHelperMetadataTest.beforeAnyTest). -->
+         pm grant (see ImageHelperTest.beforeAnyTest). -->
     <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
 
     <application>

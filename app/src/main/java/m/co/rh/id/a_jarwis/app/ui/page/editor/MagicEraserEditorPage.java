@@ -18,6 +18,7 @@ import com.google.android.material.slider.Slider;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.ObjectInputStream;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -36,6 +37,7 @@ import io.reactivex.rxjava3.schedulers.Schedulers;
 import m.co.rh.id.a_jarwis.R;
 import m.co.rh.id.a_jarwis.app.ui.component.BrushOverlayView;
 import m.co.rh.id.a_jarwis.app.ui.component.EditorProgressDialog;
+import m.co.rh.id.a_jarwis.app.ui.component.UndoRedoStacks;
 import m.co.rh.id.a_jarwis.app.ui.page.nav.param.UriList;
 import m.co.rh.id.a_jarwis.base.provider.IStatefulViewProvider;
 import m.co.rh.id.a_jarwis.base.provider.component.helper.FileHelper;
@@ -44,7 +46,9 @@ import m.co.rh.id.a_jarwis.base.provider.component.helper.MediaHelper;
 import m.co.rh.id.a_jarwis.base.rx.RxDisposer;
 import m.co.rh.id.a_jarwis.base.ui.component.ZoomPanController;
 import m.co.rh.id.a_jarwis.base.util.UiUtils;
+import m.co.rh.id.a_jarwis.ml_engine.model.CancelledCheck;
 import m.co.rh.id.a_jarwis.ml_engine.model.EditorStroke;
+import m.co.rh.id.a_jarwis.ml_engine.model.PipelineCancelledException;
 import m.co.rh.id.a_jarwis.ml_engine.model.StrokeBatch;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.MagicEraserEngine;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.MagicEraserMask;
@@ -136,8 +140,27 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
         private String mSourceUri;
         private ArrayList<StrokeBatch> mApplyHistory;
         private ArrayList<EditorStroke> mCurrentStrokes;
+        /**
+         * Strokes undone and available for redo; only the redo half of
+         * {@link UndoRedoStacks} is used here — the live
+         * {@link #mCurrentStrokes} list is the undo stack. Cleared when a
+         * new stroke is drawn, on reset and on an erase commit (a newly
+         * committed edit invalidates the redo branch)
+         */
+        private UndoRedoStacks<EditorStroke> mRedoneStrokes =
+                new UndoRedoStacks<>();
         private int mBrushSize;
         private boolean mHasUnsavedChanges;
+
+        private void readObject(ObjectInputStream in) throws IOException,
+                ClassNotFoundException {
+            in.defaultReadObject();
+            if (mRedoneStrokes == null) {
+                // a snapshot saved before the stroke redo existed (Java
+                // deserialization does not run the field initializer)
+                mRedoneStrokes = new UndoRedoStacks<>();
+            }
+        }
     }
 
     /**
@@ -241,6 +264,7 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
     private transient Slider mSliderBrushSize;
     private transient AppCompatTextView mTextNoObject;
     private transient View mButtonUndo;
+    private transient View mButtonRedo;
     private transient View mButtonReset;
     private transient View mButtonErase;
     /**
@@ -384,6 +408,8 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
         mTextNoObject = rootView.findViewById(R.id.text_no_object);
         mButtonUndo = rootView.findViewById(R.id.button_undo);
         mButtonUndo.setOnClickListener(this);
+        mButtonRedo = rootView.findViewById(R.id.button_redo);
+        mButtonRedo.setOnClickListener(this);
         mButtonReset = rootView.findViewById(R.id.button_reset);
         mButtonReset.setOnClickListener(this);
         mButtonErase = rootView.findViewById(R.id.button_erase);
@@ -517,6 +543,7 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
         mSliderBrushSize = null;
         mTextNoObject = null;
         mButtonUndo = null;
+        mButtonRedo = null;
         mButtonReset = null;
         mButtonErase = null;
         if (mSvProvider != null) {
@@ -583,6 +610,8 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
         int id = view.getId();
         if (id == R.id.button_undo) {
             undoLastStroke();
+        } else if (id == R.id.button_redo) {
+            redoStroke();
         } else if (id == R.id.button_reset) {
             resetStrokes();
         } else if (id == R.id.button_erase) {
@@ -642,6 +671,35 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
         onCompareStart();
     }
 
+    /**
+     * Cancel click handler of a CHECKPOINT-BACKED pipeline dialog (the
+     * engine aborts at its next checkpoint — erase, applyBatches replay):
+     * flag the running pipeline's fresh per-pipeline flag, hide the dialog
+     * and restore the controls. The Rx subscription is deliberately NOT
+     * disposed here: the delivered checkpoint error is the single cancel
+     * path (the pipeline's error consumer recognizes the
+     * {@link PipelineCancelledException} and silently restores), so a
+     * pipeline started right after this cancel can never be aborted by
+     * the stale flag — it carries a fresh one
+     */
+    private void onCancellablePipelineCancelRequested(AtomicBoolean cancelFlag,
+                                                      EditorState editorState) {
+        cancelFlag.set(true);
+        mProgressDialog.hide();
+        updateActionControls(editorState);
+    }
+
+    /**
+     * Cancel click handler of a CHECKPOINT-LESS pipeline dialog (the
+     * decode-only paths): dispose the pipeline (the doOnDispose recycling
+     * cleans up), hide the dialog and restore the controls
+     */
+    private void onDecodeCancelRequested(String rxKey, EditorState editorState) {
+        mRxDisposer.dispose(rxKey);
+        mProgressDialog.hide();
+        updateActionControls(editorState);
+    }
+
     @Override
     public NavBackPressResult onBackPressed(View currentView, Activity activity, INavigator navigator) {
         return handleBack();
@@ -678,7 +736,8 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
      */
     private void loadPreview(EditorState editorState) {
         Activity activity = mNavigator.getActivity();
-        mProgressDialog.show(false, 0, activity.getString(R.string.loading_image));
+        mProgressDialog.show(false, 0, activity.getString(R.string.loading_image),
+                () -> onDecodeCancelRequested("loadPreview", editorState));
         mRxDisposer.add("loadPreview", Single.fromCallable(() ->
                         mImageHelper.decodeDownscaledBitmap(
                                 Uri.parse(editorState.mSourceUri), PREVIEW_MAX_DIM))
@@ -762,6 +821,9 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
             editorState.mCurrentStrokes.remove(0);
             mBrushOverlayView.setStrokes(editorState.mCurrentStrokes);
         }
+        // a newly drawn stroke invalidates the redo branch (standard editor
+        // semantics), its entries are gone for good
+        editorState.mRedoneStrokes.clearRedo();
         editorState.mHasUnsavedChanges = true;
         updateActionControls(editorState);
         // the drawn stroke invalidates the detected mask, the auto-detect
@@ -830,7 +892,16 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
             return;
         }
         Activity activity = mNavigator.getActivity();
-        mProgressDialog.show(false, 0, activity.getString(R.string.detecting_progress));
+        AtomicBoolean cancelFlag = new AtomicBoolean(false);
+        mProgressDialog.show(false, 0, activity.getString(R.string.detecting_progress),
+                () -> {
+                    // the detect has no mid-run engine checkpoint: the
+                    // cancel is the plain dispose (checkpoint-less), the
+                    // flag only lets a queued/starting task drop its run
+                    // before the SAM forward (see detectTask)
+                    cancelFlag.set(true);
+                    onDecodeCancelRequested("detectObject", editorState);
+                });
         // snapshot of the committed strokes, the in-progress stroke of the
         // overlay is a different object so the list is stable
         ArrayList<EditorStroke> strokes = new ArrayList<>(editorState.mCurrentStrokes);
@@ -856,7 +927,8 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
         AtomicBoolean disposed = new AtomicBoolean(false);
         AtomicReference<DetectResult> pendingResult = new AtomicReference<>();
         mRxDisposer.add("detectObject", Single.fromCallable(() -> {
-                    DetectResult detectResult = detectTask(strokes, previewHolder);
+                    DetectResult detectResult = detectTask(strokes, previewHolder,
+                            () -> mIsDisposed || cancelFlag.get());
                     pendingResult.set(detectResult);
                     if (disposed.get()
                             && pendingResult.compareAndSet(detectResult, null)) {
@@ -896,6 +968,16 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
                     delivered.set(true);
                     pendingResult.set(null);
                     mProgressDialog.hide();
+                    if (throwable instanceof PipelineCancelledException) {
+                        // a detect aborted because its consumer is gone
+                        // (disposed page) or the dialog cancel clicked: a
+                        // cancel is not a failure — dispose the delivered
+                        // pipeline (hygiene) and restore the controls,
+                        // never the memory toast
+                        mRxDisposer.dispose("detectObject");
+                        updateActionControls(editorState);
+                        return;
+                    }
                     if (throwable != null) {
                         // a failed detect (typically the native dnn
                         // "Insufficient memory" CvException on a fragmented
@@ -919,9 +1001,13 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
      * mask ownership moves into the returned result (released by the caller
      * when the mask is replaced or on dispose), on any failure path it is
      * released here.
+     *
+     * @param cancelled the running pipeline's abort hook (the disposed page
+     *                  or the dialog cancel, checked before the SAM forward)
      */
     private DetectResult detectTask(ArrayList<EditorStroke> strokes,
-                                    AtomicReference<Bitmap> previewHolder)
+                                    AtomicReference<Bitmap> previewHolder,
+                                    CancelledCheck cancelled)
             throws IOException {
         EditorState editorState = mEditorState.getValue();
         if (editorState == null) {
@@ -942,15 +1028,15 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
         }
         MagicEraserMask mask = null;
         try {
-            if (mIsDisposed) {
-                // the page was disposed while this detect was queued or
-                // starting: abort before the SAM forward re-parses the
-                // released net into the app-scoped processor cache nobody
-                // will release anymore (the finally below recycles the
-                // preview copy; the disposed Rx chain never delivers the
-                // failure to the dead page)
-                throw new IllegalStateException(TAG
-                        + " detect aborted: the page is disposed");
+            if (cancelled.isCancelled()) {
+                // the page was disposed (or the dialog cancel clicked)
+                // while this detect was queued or starting: abort before
+                // the SAM forward re-parses the released net into the
+                // app-scoped processor cache nobody will release anymore
+                // (the finally below recycles the preview copy; a disposed
+                // Rx chain never delivers the abort to the dead page)
+                throw new PipelineCancelledException(TAG
+                        + " detect aborted: the consumer is gone or cancelled");
             }
             mask = mMagicEraserEngine.computeObjectMask(preview, strokes);
             if (mask == null || !mMagicEraserEngine.hasMask(mask)) {
@@ -1127,7 +1213,9 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
             return;
         }
         Activity activity = mNavigator.getActivity();
-        mProgressDialog.show(false, 0, activity.getString(R.string.removing_progress));
+        AtomicBoolean cancelFlag = new AtomicBoolean(false);
+        mProgressDialog.show(false, 0, activity.getString(R.string.removing_progress),
+                () -> onCancellablePipelineCancelRequested(cancelFlag, editorState));
         ArrayList<EditorStroke> strokes = new ArrayList<>(editorState.mCurrentStrokes);
         // snapshot of the committed batches, replayed by the task so this
         // erase operates on the image the user currently sees (all previous
@@ -1161,7 +1249,8 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
         AtomicReference<EraseResult> pendingResult = new AtomicReference<>();
         mRxDisposer.add("eraseObject", Single.fromCallable(() -> {
                     EraseResult eraseResult = eraseTask(editorState.mSourceUri,
-                            applyHistory, strokes, detectedMask);
+                            applyHistory, strokes, detectedMask,
+                            () -> mIsDisposed || cancelFlag.get());
                     pendingResult.set(eraseResult);
                     if (disposed.get()
                             && pendingResult.compareAndSet(eraseResult, null)) {
@@ -1197,6 +1286,20 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
                     // retains inside the net must not stay reserved while the
                     // editor idles (the following auto-detect only needs SAM)
                     releaseLamaProcessor();
+                    if (throwable instanceof PipelineCancelledException) {
+                        // the dialog cancel checkpoint abort (or a disposed
+                        // page abort) is a silent restore, not a failure:
+                        // dispose the delivered pipeline (hygiene) and drop
+                        // the stale detected tint (the reusable mask was
+                        // already consumed by takeReusableMask, so the tint
+                        // would stay displayed with the strokes hidden) with
+                        // the same self-heal re-detect the error path uses —
+                        // but never the memory toast
+                        mRxDisposer.dispose("eraseObject");
+                        releaseDetectedMask();
+                        scheduleAutoDetect();
+                        return;
+                    }
                     if (throwable != null) {
                         // error path: the reusable mask was already consumed
                         // (takeReusableMask), so the stale detected tint would
@@ -1238,10 +1341,14 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
      * @param strokes      the strokes of this erase, the batch committed on
      *                     success is exactly this list
      * @param detectedMask the reusable mask of the last detect or null
+     * @param cancelled    the running pipeline's abort hook (the disposed
+     *                     page or the dialog cancel, checked by the engine
+     *                     before every native run)
      */
     private EraseResult eraseTask(String sourceUri, List<StrokeBatch> applyHistory,
                                   ArrayList<EditorStroke> strokes,
-                                  MagicEraserMask detectedMask)
+                                  MagicEraserMask detectedMask,
+                                  CancelledCheck cancelled)
             throws IOException {
         EraseResult eraseResult = new EraseResult();
         // the snapshot rides on the result: the committed batch is exactly
@@ -1283,7 +1390,7 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
         }
         MagicEraserEngine.EraseObjectResult engineResult =
                 mMagicEraserEngine.eraseObject(preview, applyHistory, strokes,
-                        detectedMask, () -> mIsDisposed);
+                        detectedMask, cancelled);
         if (engineResult.isNoObject()) {
             eraseResult.mNoObject = true;
             return eraseResult;
@@ -1343,6 +1450,9 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
         // keeps their ongoing marking and sees it after the state emission)
         editorState.mApplyHistory.add(new StrokeBatch(eraseResult.mStrokes));
         editorState.mCurrentStrokes.removeAll(eraseResult.mStrokes);
+        // a committed erase is a new edit: it invalidates the redo branch
+        // (a redo entry may even reference a stroke this erase consumed)
+        editorState.mRedoneStrokes.clearRedo();
         editorState.mHasUnsavedChanges = true;
         // the erased preview becomes the new preview base, the replaced
         // bitmap is released (the compare display may still show it, the
@@ -1367,9 +1477,10 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
     }
 
     /**
-     * Remove the last marked stroke and re-trigger the mask refresh: the
-     * detection re-runs automatically with the remaining strokes (a no-op
-     * when nothing remains, see {@link #runAutoDetect()})
+     * Remove the last marked stroke and push it to the redo stack (kept in
+     * the state so a redo can re-append it), then re-trigger the mask
+     * refresh: the detection re-runs automatically with the remaining
+     * strokes (a no-op when nothing remains, see {@link #runAutoDetect()})
      */
     private void undoLastStroke() {
         if (mProgressDialog.isWorking()) {
@@ -1379,15 +1490,49 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
         if (editorState == null || editorState.mCurrentStrokes.isEmpty()) {
             return;
         }
-        editorState.mCurrentStrokes.remove(editorState.mCurrentStrokes.size() - 1);
+        EditorStroke popped =
+                editorState.mCurrentStrokes.remove(editorState.mCurrentStrokes.size() - 1);
+        editorState.mRedoneStrokes.pushRedo(popped);
         mEditorState.onNext(editorState);
         releaseDetectedMask();
         scheduleAutoDetect();
     }
 
     /**
-     * Clear all marked strokes (the committed batches are final), the state
-     * emission hides the mask preview and updates the action buttons
+     * Re-append the most recently undone stroke (a no-op when the redo
+     * stack is empty): the stroke leaves the redo stack back onto the
+     * current strokes, the current strokes cap is enforced the same way a
+     * new commit enforces it (the oldest stroke dropped beyond it), then
+     * the mask refresh re-runs (the re-added stroke needs a fresh
+     * detection). No model re-inference beyond that re-detect.
+     */
+    private void redoStroke() {
+        if (mProgressDialog.isWorking()) {
+            return;
+        }
+        EditorState editorState = mEditorState.getValue();
+        if (editorState == null || !editorState.mRedoneStrokes.canRedo()) {
+            return;
+        }
+        EditorStroke redone = editorState.mRedoneStrokes.popRedo();
+        editorState.mCurrentStrokes.add(redone);
+        while (editorState.mCurrentStrokes.size() > MAX_CURRENT_STROKES) {
+            // the current strokes cap wins over the redo (the same drop
+            // the oldest idiom a new commit applies), the overlay paths
+            // are rebuilt from the trimmed list
+            editorState.mCurrentStrokes.remove(0);
+            mBrushOverlayView.setStrokes(editorState.mCurrentStrokes);
+        }
+        editorState.mHasUnsavedChanges = true;
+        mEditorState.onNext(editorState);
+        releaseDetectedMask();
+        scheduleAutoDetect();
+    }
+
+    /**
+     * Clear all marked strokes (the committed batches are final), the redo
+     * stack dies with them, the state emission hides the mask preview and
+     * updates the action buttons
      */
     private void resetStrokes() {
         if (mProgressDialog.isWorking()) {
@@ -1398,6 +1543,7 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
             return;
         }
         editorState.mCurrentStrokes.clear();
+        editorState.mRedoneStrokes.clearRedo();
         mEditorState.onNext(editorState);
         releaseDetectedMask();
     }
@@ -1441,18 +1587,22 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
 
     /**
      * Enable/disable the stroke actions: undo/reset work on the current
-     * strokes, erase additionally needs a free apply history slot
+     * strokes, redo needs an undone stroke, erase additionally needs a free
+     * apply history slot
      */
     private void updateActionControls(EditorState editorState) {
-        if (mButtonUndo == null || mButtonReset == null || mButtonErase == null) {
+        if (mButtonUndo == null || mButtonRedo == null
+                || mButtonReset == null || mButtonErase == null) {
             return;
         }
         boolean hasStrokes = !editorState.mCurrentStrokes.isEmpty();
-        mButtonUndo.setEnabled(hasStrokes && !mProgressDialog.isWorking());
-        mButtonReset.setEnabled(hasStrokes && !mProgressDialog.isWorking());
+        boolean working = mProgressDialog.isWorking();
+        mButtonUndo.setEnabled(hasStrokes && !working);
+        mButtonRedo.setEnabled(editorState.mRedoneStrokes.canRedo() && !working);
+        mButtonReset.setEnabled(hasStrokes && !working);
         mButtonErase.setEnabled(hasStrokes
                 && editorState.mApplyHistory.size() < APPLY_HISTORY_CAP
-                && !mProgressDialog.isWorking());
+                && !working);
     }
 
     /**
@@ -1462,17 +1612,27 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
      */
     private void restoreEdits(EditorState editorState) {
         Activity activity = mNavigator.getActivity();
-        mProgressDialog.show(false, 0, activity.getString(R.string.restoring_progress));
+        AtomicBoolean cancelFlag = new AtomicBoolean(false);
+        mProgressDialog.show(false, 0, activity.getString(R.string.restoring_progress),
+                () -> onCancellablePipelineCancelRequested(cancelFlag, editorState));
         mRxDisposer.add("restoreEdits", Single.fromCallable(() -> {
                     Bitmap preview = mImageHelper.decodeDownscaledBitmap(
                             Uri.parse(editorState.mSourceUri), PREVIEW_MAX_DIM);
                     return mMagicEraserEngine.applyBatches(preview,
-                            editorState.mApplyHistory, () -> mIsDisposed);
+                            editorState.mApplyHistory,
+                            () -> mIsDisposed || cancelFlag.get());
                 })
                 .subscribeOn(Schedulers.from(mExecutorService))
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe((restored, throwable) -> {
                     mProgressDialog.hide();
+                    if (throwable instanceof PipelineCancelledException) {
+                        // the dialog cancel checkpoint abort (or a disposed
+                        // page abort) is a silent abort, not a load failure
+                        mRxDisposer.dispose("restoreEdits");
+                        updateActionControls(editorState);
+                        return;
+                    }
                     if (throwable != null) {
                         mLogger.e(TAG, throwable.getMessage(), throwable);
                         mLogger.i(TAG, activity.getString(R.string.failed_to_load_image));
@@ -1524,13 +1684,24 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
             return;
         }
         Activity activity = mNavigator.getActivity();
-        mProgressDialog.show(false, 0, activity.getString(R.string.saving_progress, 1, 1));
+        AtomicBoolean cancelFlag = new AtomicBoolean(false);
+        mProgressDialog.show(false, 0, activity.getString(R.string.saving_progress, 1, 1),
+                () -> onCancellablePipelineCancelRequested(cancelFlag, editorState));
         mRxDisposer.add("saveImage", Single.fromCallable(() ->
-                        saveTask(editorState.mSourceUri, editorState.mApplyHistory))
+                        saveTask(editorState.mSourceUri, editorState.mApplyHistory,
+                                () -> mIsDisposed || cancelFlag.get()))
                 .subscribeOn(Schedulers.from(mExecutorService))
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe((saved, throwable) -> {
                     mProgressDialog.hide();
+                    if (throwable instanceof PipelineCancelledException) {
+                        // cancelled save: a silent abort back into the
+                        // editor, no partial file exists (the insert runs
+                        // only after the whole replay succeeded)
+                        mRxDisposer.dispose("saveImage");
+                        updateActionControls(editorState);
+                        return;
+                    }
                     if (throwable != null) {
                         mLogger.e(TAG, throwable.getMessage(), throwable);
                         return;
@@ -1549,16 +1720,19 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
     /**
      * Decode the source at the full resolution, replay the committed batches
      * and insert the result into the gallery (JPEG). Runs on a background
-     * thread.
+     * thread. The dialog cancel checkpoint abort is rethrown unwrapped (a
+     * cancelled save is a silent abort back into the editor, not a save
+     * failure).
      */
     @SuppressLint("MissingPermission")
-    private boolean saveTask(String sourceUri, List<StrokeBatch> batches) {
+    private boolean saveTask(String sourceUri, List<StrokeBatch> batches,
+                             CancelledCheck cancelled) {
         try {
             Bitmap fullBitmap = mImageHelper.decodeFullBitmap(Uri.parse(sourceUri));
             Bitmap resultBitmap = null;
             try {
                 resultBitmap = mMagicEraserEngine.applyBatches(fullBitmap,
-                        batches, () -> mIsDisposed);
+                        batches, cancelled);
                 String title = "magic_eraser_" + System.currentTimeMillis() + ".jpg";
                 return mMediaHelper.insertImage(resultBitmap, title, title,
                         Bitmap.CompressFormat.JPEG,
@@ -1568,6 +1742,10 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
                     resultBitmap.recycle();
                 }
             }
+        } catch (PipelineCancelledException e) {
+            // a cancel is a silent abort, never a save failure — rethrow
+            // UNwrapped so the error consumer recognizes it
+            throw e;
         } catch (Exception | OutOfMemoryError e) {
             mLogger.e(TAG, e.getMessage(), e);
             return false;
@@ -1596,13 +1774,25 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
         }
         Activity activity = mNavigator.getActivity();
         EditorState editorState = mEditorState.getValue();
-        mProgressDialog.show(false, 0, activity.getString(R.string.preparing_share));
+        AtomicBoolean cancelFlag = new AtomicBoolean(false);
+        mProgressDialog.show(false, 0, activity.getString(R.string.preparing_share),
+                () -> onCancellablePipelineCancelRequested(cancelFlag, editorState));
         mRxDisposer.add("shareImage", Single.fromCallable(() ->
-                        buildShareFile(editorState.mSourceUri, editorState.mApplyHistory))
+                        buildShareFile(editorState.mSourceUri,
+                                editorState.mApplyHistory,
+                                () -> mIsDisposed || cancelFlag.get()))
                 .subscribeOn(Schedulers.from(mExecutorService))
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe((file, throwable) -> {
                     mProgressDialog.hide();
+                    if (throwable instanceof PipelineCancelledException) {
+                        // cancelled share: a silent abort back into the
+                        // editor, no partial file exists (the share file is
+                        // written only after the whole replay succeeded)
+                        mRxDisposer.dispose("shareImage");
+                        updateActionControls(editorState);
+                        return;
+                    }
                     if (throwable != null) {
                         mLogger.e(TAG, throwable.getMessage(), throwable);
                         mLogger.i(TAG, activity.getString(R.string.share_failed));
@@ -1621,15 +1811,17 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
 
     /**
      * Build the temp file of the edited image to be shared. Runs on a
-     * background thread.
+     * background thread. The dialog cancel checkpoint abort is rethrown
+     * unwrapped (a cancelled share is a silent abort, not a share failure).
      */
-    private File buildShareFile(String sourceUri, List<StrokeBatch> batches) {
+    private File buildShareFile(String sourceUri, List<StrokeBatch> batches,
+                                CancelledCheck cancelled) {
         try {
             Bitmap fullBitmap = mImageHelper.decodeFullBitmap(Uri.parse(sourceUri));
             Bitmap resultBitmap = null;
             try {
                 resultBitmap = mMagicEraserEngine.applyBatches(fullBitmap,
-                        batches, () -> mIsDisposed);
+                        batches, cancelled);
                 return mImageHelper.createImageTempFile(
                         SHARE_FILE_PREFIX + System.currentTimeMillis() + ".jpg",
                         resultBitmap, Bitmap.CompressFormat.JPEG,
@@ -1639,6 +1831,10 @@ public class MagicEraserEditorPage extends StatefulView<Activity> implements Req
                     resultBitmap.recycle();
                 }
             }
+        } catch (PipelineCancelledException e) {
+            // a cancel is a silent abort, never a share failure — rethrow
+            // UNwrapped so the error consumer recognizes it
+            throw e;
         } catch (Exception | OutOfMemoryError e) {
             // RxJava rethrows fatal throwables (e.g. OutOfMemoryError) instead of
             // delivering them to the error consumer, wrap it into a runtime exception

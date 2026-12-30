@@ -89,6 +89,7 @@
     <string name="restoring_progress">Gjenoppretter endringar…</string>
     <string name="brush_size">Penselstorleik</string>
     <string name="undo">Anga</string>
+    <string name="redo">Gjer om</string>
     <string name="reset">Tilbakestill</string>
     <string name="apply_history_full">Historikken er full. Lagra eller del resultatet for å starte ei ny endring.</string>
     <string name="error_insufficient_memory">Ikkje nok minne til å handsame dette biletet</string>
@@ -128,6 +129,7 @@
     <string name="photo_restore_msg_effective_scale">Inndata blir endra til %1$d px før 4×-oppskaleringa; effektiv forstørring %2$s×.</string>
     <string name="photo_restore_upscale">Oppskaler 4×</string>
     <string name="photo_restore_undo">Angra (%1$d)</string>
+    <string name="photo_restore_redo">Gjer om (%1$d)</string>
     <string name="photo_restore_upscaling_progress">Oppskalering… dette kan ta tid</string>
     <string name="photo_restore_full_res_upscale_progress">Oppskalering i full oppløysing…</string>
     <string name="photo_restore_error_upscale_failed">Klarte ikkje oppskalere</string>

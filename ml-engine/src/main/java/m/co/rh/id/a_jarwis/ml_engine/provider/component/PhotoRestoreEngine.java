@@ -3,6 +3,7 @@ package m.co.rh.id.a_jarwis.ml_engine.provider.component;
 import android.content.Context;
 import android.graphics.Bitmap;
 
+import m.co.rh.id.a_jarwis.ml_engine.model.CancelledCheck;
 import m.co.rh.id.a_jarwis.ml_engine.model.ProgressListener;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.MLEngineInstance.ModelType;
 import m.co.rh.id.aprovider.Provider;
@@ -39,10 +40,15 @@ public class PhotoRestoreEngine {
      *
      * @param input bitmap to be deblurred, never recycled
      * @param maxWorkingSide cap for the longest image side
+     * @param cancelled abort hook, checked before the native forward so a
+     * dead consumer can stop the pipeline (throws
+     * PipelineCancelledException — treat it as a silent abort, not a
+     * failure)
      */
-    public Bitmap deblurPreview(Bitmap input, int maxWorkingSide) {
+    public Bitmap deblurPreview(Bitmap input, int maxWorkingSide,
+                                CancelledCheck cancelled) {
         return mMLEngine.get().getNafNetProcessor().process(input,
-                maxWorkingSide);
+                maxWorkingSide, cancelled);
     }
 
     /**
@@ -54,11 +60,16 @@ public class PhotoRestoreEngine {
      * @param tileSize square tile side, positive
      * @param overlap in 0..tileSize/2
      * @param listener per-tile progress, may be null; caller's thread
+     * @param cancelled abort hook, checked at the top of every tile
+     * iteration so a dead consumer can stop the grid (throws
+     * PipelineCancelledException — treat it as a silent abort, not a
+     * failure)
      */
     public Bitmap deblurFull(Bitmap input, int tileSize, int overlap,
-                             ProgressListener listener) {
+                             ProgressListener listener,
+                             CancelledCheck cancelled) {
         return mMLEngine.get().getNafNetProcessor().processTiled(input,
-                tileSize, overlap, listener);
+                tileSize, overlap, listener, cancelled);
     }
 
     /**
@@ -113,11 +124,16 @@ public class PhotoRestoreEngine {
      * @param input bitmap to be upscaled, never recycled
      * @param maxWorkingSide cap for the longest image side
      * @param listener per-tile progress, may be null; caller's thread
+     * @param cancelled abort hook, checked at the top of every tile
+     * iteration so a dead consumer can stop the grid (throws
+     * PipelineCancelledException — treat it as a silent abort, not a
+     * failure)
      */
     public Bitmap upscalePreview(Bitmap input, int maxWorkingSide,
-                                 ProgressListener listener) {
+                                 ProgressListener listener,
+                                 CancelledCheck cancelled) {
         return mMLEngine.get().getSwin2srProcessor().process(input,
-                maxWorkingSide, listener);
+                maxWorkingSide, listener, cancelled);
     }
 
     /**
@@ -130,10 +146,15 @@ public class PhotoRestoreEngine {
      * @param input bitmap to be upscaled, never recycled, pre-capped
      * @param overlap in 0..{@code Swin2srProcessor.TILE_IN}/2, input pixels
      * @param listener per-tile progress, may be null; caller's thread
+     * @param cancelled abort hook, checked at the top of every tile
+     * iteration so a dead consumer can stop the grid (throws
+     * PipelineCancelledException — treat it as a silent abort, not a
+     * failure)
      */
     public Bitmap upscaleFull(Bitmap input, int overlap,
-                              ProgressListener listener) {
+                              ProgressListener listener,
+                              CancelledCheck cancelled) {
         return mMLEngine.get().getSwin2srProcessor().processTiled(input,
-                overlap, listener);
+                overlap, listener, cancelled);
     }
 }

@@ -206,7 +206,7 @@ public class STEngineTest {
         Bitmap input = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888);
         input.eraseColor(Color.RED);
         try {
-            Bitmap result = processor.process(input);
+            Bitmap result = processor.process(input, () -> false);
             try {
                 assertNotNull(result);
             } finally {
@@ -214,7 +214,7 @@ public class STEngineTest {
             }
             processor.release();
             try {
-                processor.process(input);
+                processor.process(input, () -> false);
                 fail("a released processor must refuse inference");
             } catch (IllegalStateException expected) {
                 // the documented released-processor contract

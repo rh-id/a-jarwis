@@ -2,6 +2,7 @@ package m.co.rh.id.a_jarwis.ml_engine.provider.component;
 
 import static junit.framework.TestCase.assertNotNull;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
@@ -21,6 +22,8 @@ import org.junit.runner.RunWith;
 import java.io.IOException;
 import java.io.InputStream;
 
+import m.co.rh.id.a_jarwis.ml_engine.model.PipelineCancelledException;
+import m.co.rh.id.a_jarwis.ml_engine.model.ProgressListener;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.MLEngineInstance.ModelType;
 import m.co.rh.id.a_jarwis.ml_engine.provider.MLEngineTestProviderModule;
 import m.co.rh.id.a_jarwis.ml_engine.test.R;
@@ -171,7 +174,7 @@ public class Swin2srProcessorTest {
             // overlap 0: exactly ONE 64->256 forward, zero padding — the
             // 2x2 grid's BORDER_REPLICATE-padded edge tiles (overlap 16)
             // would confound a clean model-quality measurement
-            result = mProcessor.processTiled(input, 0, null);
+            result = mProcessor.processTiled(input, 0, null, () -> false);
             logHeap("singleTileQualityFloor after forward");
             assertEquals("output must be exactly 4x the input width",
                     OUTPUT_TILE, result.getWidth());
@@ -239,18 +242,18 @@ public class Swin2srProcessorTest {
             source = decodeRaw(R.raw.photo_restore_blur_input);
             input = Bitmap.createScaledBitmap(source, SMALL_INPUT_SIDE,
                     SMALL_INPUT_SIDE, true);
-            overlap16 = mProcessor.processTiled(input, OVERLAP, null);
+            overlap16 = mProcessor.processTiled(input, OVERLAP, null, () -> false);
             assertEquals("output must be exactly 4x the input width",
                     SMALL_INPUT_SIDE * 4, overlap16.getWidth());
             assertEquals("output must be exactly 4x the input height",
                     SMALL_INPUT_SIDE * 4, overlap16.getHeight());
             // determinism: the same instance must reproduce the same output
-            overlap16Again = mProcessor.processTiled(input, OVERLAP, null);
+            overlap16Again = mProcessor.processTiled(input, OVERLAP, null, () -> false);
             assertTrue("same-instance rerun must be deterministic"
                             + " (OpenCV CPU DNN, in-process)",
                     overlap16.sameAs(overlap16Again));
             // the blend must not distort the image itself
-            overlap0 = mProcessor.processTiled(input, 0, null);
+            overlap0 = mProcessor.processTiled(input, 0, null, () -> false);
             double blendPsnr = psnr(overlap16, overlap0);
             Log.i(MEM_TAG, "blend psnr overlap16-vs-0=" + blendPsnr);
             assertTrue("blending must not distort, PSNR overlap16-vs-0="
@@ -325,7 +328,7 @@ public class Swin2srProcessorTest {
                     SMALL_INPUT_SIDE, true);
             // forward 1: the multi-tile shape
             logHeap("repeatCycles before forward 1 (128px)");
-            output1 = mProcessor.processTiled(input128, OVERLAP, null);
+            output1 = mProcessor.processTiled(input128, OVERLAP, null, () -> false);
             logHeap("repeatCycles after forward 1");
             assertNotNull("forward 1 produced no output", output1);
             assertEquals("forward 1 must be exactly 4x the input width",
@@ -337,7 +340,7 @@ public class Swin2srProcessorTest {
             input64 = Bitmap.createScaledBitmap(input128, INPUT_TILE,
                     INPUT_TILE, true);
             logHeap("repeatCycles before forward 2 (64px tile)");
-            output2 = mProcessor.processTiled(input64, OVERLAP, null);
+            output2 = mProcessor.processTiled(input64, OVERLAP, null, () -> false);
             logHeap("repeatCycles after forward 2");
             assertNotNull("forward 2 produced no output", output2);
             assertEquals("forward 2 must be exactly the output tile width",
@@ -346,7 +349,7 @@ public class Swin2srProcessorTest {
                     OUTPUT_TILE, output2.getHeight());
             // forward 3: back to the multi-tile shape on the same instance
             logHeap("repeatCycles before forward 3 (128px)");
-            output3 = mProcessor.processTiled(input128, OVERLAP, null);
+            output3 = mProcessor.processTiled(input128, OVERLAP, null, () -> false);
             logHeap("repeatCycles after forward 3");
             assertNotNull("forward 3 produced no output", output3);
             assertEquals("forward 3 must be exactly 4x the input width",
@@ -368,6 +371,67 @@ public class Swin2srProcessorTest {
             }
             if (input128 != null) {
                 input128.recycle();
+            }
+            if (source != null) {
+                source.recycle();
+            }
+        }
+    }
+
+    /**
+     * Midway cancel: the CancelledCheck flips true from the FIRST tile's
+     * onProgress callback, the grid must abort at the next tile head with
+     * {@link PipelineCancelledException} — and the SAME cached processor
+     * must still forward normally right after. The abort path never
+     * releases the net (teardown-poison law), so the app-lifetime
+     * processor survives a cancel with its cache intact.
+     */
+    @Test
+    public void swin2sr_midwayCancelLeavesCachedNetUsable() {
+        logHeap("midwayCancel start");
+        Bitmap source = null;
+        Bitmap input = null;
+        Bitmap result = null;
+        try {
+            source = decodeRaw(R.raw.photo_restore_blur_input);
+            input = Bitmap.createScaledBitmap(source, SMALL_INPUT_SIDE,
+                    SMALL_INPUT_SIDE, true);
+            // flips true from the first progress callback: the abort fires
+            // at the head of the SECOND tile iteration (the 3x3 grid has
+            // 9 tiles at step 48)
+            boolean[] cancelledAfterFirstTile = {false};
+            ProgressListener cancelAfterFirstTile = (done, total) -> {
+                if (done >= 1) {
+                    cancelledAfterFirstTile[0] = true;
+                }
+            };
+            // the lambda needs an effectively final view of the input
+            final Bitmap midwayInput = input;
+            assertThrows(PipelineCancelledException.class,
+                    () -> mProcessor.processTiled(midwayInput, OVERLAP,
+                            cancelAfterFirstTile,
+                            () -> cancelledAfterFirstTile[0]));
+            assertTrue("the cancel must have been flagged by the progress"
+                            + " callback before the abort",
+                    cancelledAfterFirstTile[0]);
+            logHeap("midwayCancel after aborted forward");
+            // teardown-poison law proof: the SAME cached net must still
+            // forward normally after the abort (the cancel path released
+            // nothing)
+            result = mProcessor.processTiled(input, OVERLAP, null,
+                    () -> false);
+            assertNotNull("post-cancel normal forward produced no output",
+                    result);
+            assertEquals("output must be exactly 4x the input width",
+                    input.getWidth() * 4, result.getWidth());
+            assertEquals("output must be exactly 4x the input height",
+                    input.getHeight() * 4, result.getHeight());
+        } finally {
+            if (result != null) {
+                result.recycle();
+            }
+            if (input != null) {
+                input.recycle();
             }
             if (source != null) {
                 source.recycle();
@@ -398,7 +462,7 @@ public class Swin2srProcessorTest {
             // NAFNet forward 1 (the preview path at the 512 working res,
             // cold-safe per the >= 224 law)
             logHeap("coresidency before nafnet forward 1 (512px res)");
-            deblur1 = mNafNetProcessor.process(source, 512);
+            deblur1 = mNafNetProcessor.process(source, 512, () -> false);
             logHeap("coresidency after nafnet forward 1");
             assertNotNull("nafnet forward 1 produced no output", deblur1);
             assertEquals("nafnet forward 1 must keep the input width",
@@ -407,7 +471,7 @@ public class Swin2srProcessorTest {
                     source.getHeight(), deblur1.getHeight());
             // Swin2SR forward on the co-resident cache
             logHeap("coresidency before swin2sr forward (128px, 2.87 GB co-residency spike)");
-            upscaled = mProcessor.processTiled(input128, OVERLAP, null);
+            upscaled = mProcessor.processTiled(input128, OVERLAP, null, () -> false);
             logHeap("coresidency after swin2sr forward");
             assertNotNull("swin2sr forward produced no output", upscaled);
             assertEquals("swin2sr output must be exactly 4x the input width",
@@ -416,7 +480,7 @@ public class Swin2srProcessorTest {
                     input128.getHeight() * 4, upscaled.getHeight());
             // NAFNet forward 2 on the same co-resident cache
             logHeap("coresidency before nafnet forward 2 (512px res)");
-            deblur2 = mNafNetProcessor.process(source, 512);
+            deblur2 = mNafNetProcessor.process(source, 512, () -> false);
             logHeap("coresidency after nafnet forward 2");
             assertNotNull("nafnet forward 2 produced no output", deblur2);
             assertEquals("nafnet forward 2 must keep the input width",

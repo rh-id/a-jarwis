@@ -197,7 +197,7 @@ public class SubjectSegEngine implements ProviderDisposable {
     public Bitmap removeBackground(Bitmap originalBitmap) {
         // the mask is owned by this method alone and released on every path
         Mat mask = mMLEngine.get().getSubjectSegProcessor()
-                .computeMask(originalBitmap);
+                .computeMask(originalBitmap, () -> false);
         try {
             if (!SubjectSegProcessor.hasSubject(mask)) {
                 return null;
@@ -283,7 +283,7 @@ public class SubjectSegEngine implements ProviderDisposable {
                                     BackgroundSpec spec) throws IOException {
         // the mask is owned by this method alone and released on every path
         Mat mask = mMLEngine.get().getSubjectSegProcessor()
-                .computeMask(originalBitmap);
+                .computeMask(originalBitmap, () -> false);
         try {
             if (!SubjectSegProcessor.hasSubject(mask)) {
                 return null;
@@ -326,7 +326,7 @@ public class SubjectSegEngine implements ProviderDisposable {
         Mat mask = mMaskCache.get(cacheKey);
         if (mask == null) {
             mask = mMLEngine.get().getSubjectSegProcessor()
-                    .computeMask(bitmap);
+                    .computeMask(bitmap, () -> false);
             // two callers can miss the same key concurrently, putIfAbsent
             // keeps the first mask and the losing copy is released
             Mat cachedMask = mMaskCache.putIfAbsent(cacheKey, mask);

@@ -21,6 +21,7 @@ import com.google.android.material.slider.Slider;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.ObjectInputStream;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -34,6 +35,7 @@ import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import m.co.rh.id.a_jarwis.R;
 import m.co.rh.id.a_jarwis.app.ui.component.EditorProgressDialog;
+import m.co.rh.id.a_jarwis.app.ui.component.UndoRedoStacks;
 import m.co.rh.id.a_jarwis.app.ui.page.nav.param.UriList;
 import m.co.rh.id.a_jarwis.base.provider.IStatefulViewProvider;
 import m.co.rh.id.a_jarwis.base.provider.component.helper.FileHelper;
@@ -43,6 +45,7 @@ import m.co.rh.id.a_jarwis.base.rx.RxDisposer;
 import m.co.rh.id.a_jarwis.base.ui.component.ZoomPanController;
 import m.co.rh.id.a_jarwis.base.util.UiUtils;
 import m.co.rh.id.a_jarwis.ml_engine.model.BackgroundSpec;
+import m.co.rh.id.a_jarwis.ml_engine.model.PipelineCancelledException;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.SubjectSegEngine;
 import m.co.rh.id.a_jarwis.settings.provider.component.SettingsSharedPreferences;
 import m.co.rh.id.alogger.ILogger;
@@ -148,6 +151,23 @@ public class BackgroundRemovalEditorPage extends StatefulView<Activity> implemen
          */
         private BackgroundSpec mBackgroundSpec;
         private boolean mHasUnsavedChanges;
+        /**
+         * Undo/redo stacks of the background spec, persisted so undo/redo
+         * survives a process death. Every entry is the PRIOR spec snapshot
+         * of the committed edit (the subject gate verdict is not editable,
+         * the spec is the only user-editable config of this editor)
+         */
+        private UndoRedoStacks<BackgroundSpec> mUndoRedoStacks = new UndoRedoStacks<>();
+
+        private void readObject(ObjectInputStream in) throws IOException,
+                ClassNotFoundException {
+            in.defaultReadObject();
+            if (mUndoRedoStacks == null) {
+                // a snapshot saved before the undo/redo stacks existed (Java
+                // deserialization does not run the field initializer)
+                mUndoRedoStacks = new UndoRedoStacks<>();
+            }
+        }
     }
 
     /**
@@ -266,6 +286,8 @@ public class BackgroundRemovalEditorPage extends StatefulView<Activity> implemen
     private transient Slider mHueBottom;
     private transient Slider mSaturationBottom;
     private transient Slider mBrightnessBottom;
+    private transient MaterialButton mButtonUndo;
+    private transient MaterialButton mButtonRedo;
     /**
      * Busy-guard progress dialog of the editor pipelines (see
      * {@link EditorProgressDialog}), its isWorking is the gate every
@@ -367,6 +389,10 @@ public class BackgroundRemovalEditorPage extends StatefulView<Activity> implemen
         mImageView.setOnTouchListener((v, event) -> mZoomPanController.onTouch(event));
         mImageView.setContentDescription(activity.getString(R.string.editor_hold_to_compare));
         mTextNoSubject = rootView.findViewById(R.id.text_no_subject);
+        mButtonUndo = rootView.findViewById(R.id.button_undo);
+        mButtonUndo.setOnClickListener(this);
+        mButtonRedo = rootView.findViewById(R.id.button_redo);
+        mButtonRedo.setOnClickListener(this);
         View saveButton = rootView.findViewById(R.id.button_save);
         saveButton.setOnClickListener(this);
         View shareButton = rootView.findViewById(R.id.button_share);
@@ -481,6 +507,8 @@ public class BackgroundRemovalEditorPage extends StatefulView<Activity> implemen
         }
         mImageView = null;
         mTextNoSubject = null;
+        mButtonUndo = null;
+        mButtonRedo = null;
         mToggleBackground = null;
         mButtonBackgroundShadow = null;
         mContainerColorPanel = null;
@@ -513,6 +541,10 @@ public class BackgroundRemovalEditorPage extends StatefulView<Activity> implemen
             saveImage();
         } else if (id == R.id.button_share) {
             shareImage();
+        } else if (id == R.id.button_undo) {
+            undoImageEdit();
+        } else if (id == R.id.button_redo) {
+            redoImageEdit();
         }
     }
 
@@ -588,6 +620,7 @@ public class BackgroundRemovalEditorPage extends StatefulView<Activity> implemen
         // keep the chip row in sync with the current spec on every state
         // emission (guarded, see updateBackgroundControls)
         updateBackgroundControls(editorState);
+        updateUndoRedoControls();
         if (mIsSegmenting) {
             // the segmentation pipeline shows the progress dialog and the
             // image is displayed when it finishes
@@ -628,8 +661,12 @@ public class BackgroundRemovalEditorPage extends StatefulView<Activity> implemen
         }
         Activity activity = mNavigator.getActivity();
         mIsSegmenting = true;
+        // the segmentation is a checkpoint-less decode + inference pipeline
+        // (the SubjectSegEngine facade carries no CancelledCheck), the
+        // dialog cancel DISPOSES it (the in-flight task's delivery is cut)
         mProgressDialog.show(false, 0,
-                activity.getString(R.string.detecting_subject_progress));
+                activity.getString(R.string.detecting_subject_progress),
+                () -> onSegmentationCancelRequested());
         mRxDisposer.add("startSegmentation", Single.fromCallable(() ->
                         segmentationTask(editorState))
                 .subscribeOn(Schedulers.from(mExecutorService))
@@ -637,6 +674,7 @@ public class BackgroundRemovalEditorPage extends StatefulView<Activity> implemen
                 .subscribe((segmentationResult, throwable) -> {
                     mIsSegmenting = false;
                     mProgressDialog.hide();
+                    updateUndoRedoControls();
                     if (throwable != null) {
                         // a failed segmentation (typically the native dnn
                         // "Insufficient memory" CvException on a fragmented
@@ -651,6 +689,36 @@ public class BackgroundRemovalEditorPage extends StatefulView<Activity> implemen
                     }
                     onSegmented(mEditorState.getValue(), segmentationResult);
                 }));
+    }
+
+    /**
+     * Cancel click handler of the CHECKPOINT-LESS segmentation dialog:
+     * dispose the running segmentation, reset the segmentation gate (the
+     * display stays blocked by it otherwise, the cancelled delivery would
+     * never clear it) and hide the dialog. The subject verdict stays
+     * undecided — a later display pass re-segments, no auto-restart runs
+     * here so the cancel actually cancels.
+     */
+    private void onSegmentationCancelRequested() {
+        mRxDisposer.dispose("startSegmentation");
+        mIsSegmenting = false;
+        mProgressDialog.hide();
+        updateBackgroundControls();
+        updateUndoRedoControls();
+    }
+
+    /**
+     * Cancel click handler of a CHECKPOINT-LESS pipeline dialog (the
+     * composite, the background photo copy, the save and the share have no
+     * engine checkpoint): dispose the pipeline, hide the dialog and
+     * re-reflect the background controls (the chips revert to the committed
+     * spec, the rejected-tap pattern)
+     */
+    private void onPipelineCancelRequested(String rxKey) {
+        mRxDisposer.dispose(rxKey);
+        mProgressDialog.hide();
+        updateBackgroundControls();
+        updateUndoRedoControls();
     }
 
     /**
@@ -732,13 +800,18 @@ public class BackgroundRemovalEditorPage extends StatefulView<Activity> implemen
      */
     private void prepareResult(EditorState editorState) {
         Activity activity = mNavigator.getActivity();
-        mProgressDialog.show(false, 0, activity.getString(R.string.loading_image));
+        // the composite is checkpoint-less (the mask is engine-cached, the
+        // composite is a pure run), the dialog cancel DISPOSES it and the
+        // previous display stays
+        mProgressDialog.show(false, 0, activity.getString(R.string.loading_image),
+                () -> onPipelineCancelRequested("prepareResult"));
         mRxDisposer.add("prepareResult", Single.fromCallable(() ->
                         buildResult(editorState))
                 .subscribeOn(Schedulers.from(mExecutorService))
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe((resultCache, throwable) -> {
                     mProgressDialog.hide();
+                    updateUndoRedoControls();
                     if (throwable != null) {
                         // a failed composite (typically the decode of a
                         // source temp file that no longer exists) must not
@@ -1115,9 +1188,99 @@ public class BackgroundRemovalEditorPage extends StatefulView<Activity> implemen
             updateBackgroundControls(editorState);
             return;
         }
+        pushUndoSnapshot(editorState);
         editorState.mBackgroundSpec = spec;
         editorState.mHasUnsavedChanges = true;
         mEditorState.onNext(editorState);
+        updateUndoRedoControls();
+    }
+
+    /**
+     * Push the PRIOR spec snapshot onto the undo stack and clear the redo
+     * branch (a newly committed edit invalidates it). Must run BEFORE the
+     * edit swaps the spec.
+     */
+    private void pushUndoSnapshot(EditorState editorState) {
+        editorState.mUndoRedoStacks.pushUndo(
+                new BackgroundSpec(getBackgroundSpec(editorState)));
+        editorState.mUndoRedoStacks.clearRedo();
+    }
+
+    /**
+     * Undo the newest background spec change: pop the prior spec snapshot
+     * and restore it. The restore runs through the editor state emission:
+     * the existing recomposite display path rebuilds the preview with the
+     * engine-cached mask (no re-inference).
+     */
+    private void undoImageEdit() {
+        if (mProgressDialog.isWorking()) {
+            return;
+        }
+        EditorState editorState = mEditorState.getValue();
+        if (editorState == null) {
+            return;
+        }
+        popAndRestoreSpec(editorState, true);
+    }
+
+    /**
+     * Redo the newest undone background spec change, the exact mirror of
+     * {@link #undoImageEdit()} over the redo stack
+     */
+    private void redoImageEdit() {
+        if (mProgressDialog.isWorking()) {
+            return;
+        }
+        EditorState editorState = mEditorState.getValue();
+        if (editorState == null) {
+            return;
+        }
+        popAndRestoreSpec(editorState, false);
+    }
+
+    /**
+     * Pop the newest undo/redo spec snapshot and restore it: the displaced
+     * spec is captured FIRST and pushed to the opposite stack (so the
+     * redo/undo of this revert pops symmetrically), then the popped snapshot
+     * is installed into the state (the stored spec is never mutated in
+     * place — every edit swaps in a fresh spec value object, the popped
+     * entry owns its copy alone after the pop) and the state emission
+     * triggers the existing recomposite display path.
+     *
+     * @param undo true to pop the undo stack, false to pop the redo stack
+     */
+    private void popAndRestoreSpec(EditorState editorState, boolean undo) {
+        BackgroundSpec popped = undo ? editorState.mUndoRedoStacks.popUndo()
+                : editorState.mUndoRedoStacks.popRedo();
+        if (popped == null) {
+            return;
+        }
+        BackgroundSpec displaced = new BackgroundSpec(getBackgroundSpec(editorState));
+        if (undo) {
+            editorState.mUndoRedoStacks.pushRedo(displaced);
+        } else {
+            editorState.mUndoRedoStacks.pushUndo(displaced);
+        }
+        editorState.mBackgroundSpec = popped;
+        editorState.mHasUnsavedChanges = true;
+        mEditorState.onNext(editorState);
+        updateUndoRedoControls();
+    }
+
+    /**
+     * Reflect the undo/redo stacks in the buttons, disabled while a pipeline
+     * runs behind the busy-guard
+     */
+    private void updateUndoRedoControls() {
+        if (mButtonUndo == null || mButtonRedo == null) {
+            return;
+        }
+        EditorState editorState = mEditorState.getValue();
+        UndoRedoStacks<BackgroundSpec> stacks =
+                editorState == null ? null : editorState.mUndoRedoStacks;
+        boolean working = mProgressDialog.isWorking();
+        mButtonUndo.setEnabled(stacks != null && stacks.canUndo() && !working);
+        mButtonRedo.setEnabled(stacks != null && stacks.canRedo() && !working);
     }
 
     private void toggleBackgroundShadow() {
@@ -1378,7 +1541,8 @@ public class BackgroundRemovalEditorPage extends StatefulView<Activity> implemen
             return;
         }
         mProgressDialog.show(false, 0,
-                activity.getString(R.string.loading_image));
+                activity.getString(R.string.loading_image),
+                () -> onPipelineCancelRequested("pickBackgroundPhoto"));
         mRxDisposer.add("pickBackgroundPhoto", Single.fromCallable(() ->
                         mFileHelper.copySourceToTempFile(
                                 BACKGROUND_PHOTO_PREFIX
@@ -1388,6 +1552,7 @@ public class BackgroundRemovalEditorPage extends StatefulView<Activity> implemen
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe((copiedFile, throwable) -> {
                     mProgressDialog.hide();
+                    updateUndoRedoControls();
                     if (mIsUpdatingBackgroundControls) {
                         return;
                     }
@@ -1421,6 +1586,7 @@ public class BackgroundRemovalEditorPage extends StatefulView<Activity> implemen
         BackgroundSpec spec = new BackgroundSpec(
                 Uri.fromFile(copiedFile).toString());
         spec.setShadow(getBackgroundSpec(editorState).isShadow());
+        pushUndoSnapshot(editorState);
         editorState.mBackgroundSpec = spec;
         editorState.mHasUnsavedChanges = true;
         if (mSessionSourceFiles == null) {
@@ -1430,6 +1596,7 @@ public class BackgroundRemovalEditorPage extends StatefulView<Activity> implemen
         }
         mSessionSourceFiles.add(copiedFile);
         mEditorState.onNext(editorState);
+        updateUndoRedoControls();
     }
 
     private NavBackPressResult handleBack() {
@@ -1457,13 +1624,17 @@ public class BackgroundRemovalEditorPage extends StatefulView<Activity> implemen
         }
         Activity activity = mNavigator.getActivity();
         mSaveResult = new SaveResult();
+        // the save is a checkpoint-less decode + full resolution segmentation
+        // + insert pipeline, the dialog cancel DISPOSES it
         mProgressDialog.show(false, 0,
-                activity.getString(R.string.saving_progress, 1, 1));
+                activity.getString(R.string.saving_progress, 1, 1),
+                () -> onPipelineCancelRequested("saveImage"));
         mRxDisposer.add("saveImage", Single.fromCallable(this::saveImageTask)
                 .subscribeOn(Schedulers.from(mExecutorService))
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe((saveResult, throwable) -> {
                     mProgressDialog.hide();
+                    updateUndoRedoControls();
                     // on a throwable RxJava delivers a null result, so the
                     // field is synced from a real emission only (it keeps
                     // the pre-initialized instance otherwise, the dialog
@@ -1595,12 +1766,14 @@ public class BackgroundRemovalEditorPage extends StatefulView<Activity> implemen
         EditorState editorState = mEditorState.getValue();
         String shareMime = getBackgroundSpec(editorState).getType()
                 == BackgroundSpec.TYPE_NONE ? "image/png" : "image/jpeg";
-        mProgressDialog.show(false, 0, activity.getString(R.string.preparing_share));
+        mProgressDialog.show(false, 0, activity.getString(R.string.preparing_share),
+                () -> onPipelineCancelRequested("shareImage"));
         mRxDisposer.add("shareImage", Single.fromCallable(this::buildShareResult)
                 .subscribeOn(Schedulers.from(mExecutorService))
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe((shareResult, throwable) -> {
                     mProgressDialog.hide();
+                    updateUndoRedoControls();
                     if (throwable != null) {
                         // a failed share (e.g. the full resolution
                         // segmentation OOM) must not crash
@@ -1670,6 +1843,11 @@ public class BackgroundRemovalEditorPage extends StatefulView<Activity> implemen
                 }
             }
         } catch (Exception | OutOfMemoryError e) {
+            if (e instanceof PipelineCancelledException) {
+                // a cancel is a silent abort, never a share failure: rethrow
+                // it unwrapped so the error consumer recognizes it
+                throw (PipelineCancelledException) e;
+            }
             // RxJava rethrows fatal throwables (e.g. OutOfMemoryError) instead of
             // delivering them to the error consumer, wrap it into a runtime exception
             // so it is handled as a share failure

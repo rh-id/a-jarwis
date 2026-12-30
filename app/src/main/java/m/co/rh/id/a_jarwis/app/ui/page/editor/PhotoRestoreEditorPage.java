@@ -50,6 +50,8 @@ import m.co.rh.id.a_jarwis.base.provider.component.helper.MediaHelper;
 import m.co.rh.id.a_jarwis.base.rx.RxDisposer;
 import m.co.rh.id.a_jarwis.base.ui.component.ZoomPanController;
 import m.co.rh.id.a_jarwis.base.util.UiUtils;
+import m.co.rh.id.a_jarwis.ml_engine.model.CancelledCheck;
+import m.co.rh.id.a_jarwis.ml_engine.model.PipelineCancelledException;
 import m.co.rh.id.a_jarwis.ml_engine.model.ProgressListener;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.PhotoRestoreEngine;
 import m.co.rh.id.a_jarwis.settings.provider.component.SettingsSharedPreferences;
@@ -170,6 +172,13 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
          */
         private List<AppliedOp> mAppliedOps = new ArrayList<>();
         /**
+         * Undone ops in pop order (the redo stack, newest last), each still
+         * owning its kept preview temp so a redo re-points the working
+         * image at it without re-inference; cleared (temps deleted) when a
+         * new op commits or the save consumes the edits
+         */
+        private List<AppliedOp> mRedoneOps = new ArrayList<>();
+        /**
          * Absolute path of the persisted working image, the pointer to the
          * LAST applied op's temp (null = the source is untouched), the
          * input of every preview op
@@ -215,6 +224,11 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
                 }
                 mWorkingTempPath = mUpscaledTempPath != null
                         ? mUpscaledTempPath : mDeblurredTempPath;
+            }
+            if (mRedoneOps == null) {
+                // a snapshot saved before the redo stack existed (Java
+                // deserialization does not run the field initializer)
+                mRedoneOps = new ArrayList<>();
             }
         }
     }
@@ -278,6 +292,25 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
     }
 
     /**
+     * Result of the async undo decode: {@link #mReverted} carries the
+     * reverted working bitmap, or null when {@link #mBackToSource} is set
+     * (the undo emptied the applied ops stack and reverts to the untouched
+     * source — there is nothing to decode for it). The wrapper keeps the Rx
+     * value non-null even for the back-to-source undo: a null Single value
+     * would surface as a spurious NullPointerException error (with the
+     * wrong failed-to-load toast) instead of the success path
+     */
+    private static class UndoResult {
+        private final Bitmap mReverted;
+        private final boolean mBackToSource;
+
+        private UndoResult(Bitmap reverted, boolean backToSource) {
+            mReverted = reverted;
+            mBackToSource = backToSource;
+        }
+    }
+
+    /**
      * Marks the failing op stage of a replayed save/share chain, the
      * error toast picks the stage-matching copy
      */
@@ -322,6 +355,7 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
     private transient ZoomPanController mZoomPanController;
     private transient MaterialButton mButtonToggleBeforeAfter;
     private transient MaterialButton mButtonUndo;
+    private transient MaterialButton mButtonRedo;
     private transient View mButtonDeblur;
     private transient View mButtonUpscale;
     private transient View mButtonSave;
@@ -415,6 +449,8 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
         mButtonToggleBeforeAfter.setOnClickListener(this);
         mButtonUndo = rootView.findViewById(R.id.button_undo);
         mButtonUndo.setOnClickListener(this);
+        mButtonRedo = rootView.findViewById(R.id.button_redo);
+        mButtonRedo.setOnClickListener(this);
         mButtonDeblur = rootView.findViewById(R.id.button_deblur);
         mButtonDeblur.setOnClickListener(this);
         mButtonUpscale = rootView.findViewById(R.id.button_upscale);
@@ -465,8 +501,8 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
 
     /**
      * Absolute paths of the live session's own temp files (the source
-     * copy + every applied op's result + the working image), protected
-     * from the aged purge on page creation
+     * copy + every applied op's result + every redo-stack op's kept temp
+     * + the working image), protected from the aged purge on page creation
      */
     private Set<String> collectProtectedPaths(EditorState editorState) {
         Set<String> protectedPaths = new HashSet<>();
@@ -481,6 +517,11 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
         }
         for (AppliedOp appliedOp : editorState.mAppliedOps) {
             protectedPaths.add(appliedOp.mTempPath);
+        }
+        // the redo temps are just as live (a redo re-points the working
+        // image at them), the aged purge must not delete them either
+        for (AppliedOp redoneOp : editorState.mRedoneOps) {
+            protectedPaths.add(redoneOp.mTempPath);
         }
         return protectedPaths;
     }
@@ -534,6 +575,7 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
         mImageView = null;
         mButtonToggleBeforeAfter = null;
         mButtonUndo = null;
+        mButtonRedo = null;
         mButtonDeblur = null;
         mButtonUpscale = null;
         mButtonSave = null;
@@ -580,6 +622,8 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
             toggleBeforeAfter();
         } else if (id == R.id.button_undo) {
             undoLastOp();
+        } else if (id == R.id.button_redo) {
+            redoOp();
         } else if (id == R.id.button_deblur) {
             deblurPreview();
         } else if (id == R.id.button_upscale) {
@@ -672,9 +716,16 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
     /**
      * Append an applied op to the press-order stack and point the working
      * temp at its persisted result (every op temp is KEPT so undo can pop
-     * the stack; the age purge bounds them)
+     * the stack; the age purge bounds them). A new op invalidates the
+     * redo branch (standard editor semantics): the redo temps are now
+     * orphaned, they leave the session list and are deleted here
      */
     private void commitOp(EditorState editorState, AppliedOp appliedOp) {
+        for (AppliedOp redoneOp : editorState.mRedoneOps) {
+            unregisterSessionFile(redoneOp.mTempPath);
+            new File(redoneOp.mTempPath).delete();
+        }
+        editorState.mRedoneOps.clear();
         editorState.mAppliedOps.add(appliedOp);
         editorState.mWorkingTempPath = appliedOp.mTempPath;
     }
@@ -732,6 +783,7 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
      */
     private void updateActionControls(EditorState editorState) {
         if (mButtonToggleBeforeAfter == null || mButtonUndo == null
+                || mButtonRedo == null
                 || mButtonDeblur == null || mButtonUpscale == null
                 || mButtonSave == null || mButtonShare == null) {
             return;
@@ -750,6 +802,11 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
         mButtonUndo.setText(mAppContext.getString(R.string.photo_restore_undo,
                 editorState.mAppliedOps.size()));
         mButtonUndo.setEnabled(!working);
+        mButtonRedo.setVisibility(
+                editorState.mRedoneOps.isEmpty() ? View.GONE : View.VISIBLE);
+        mButtonRedo.setText(mAppContext.getString(R.string.photo_restore_redo,
+                editorState.mRedoneOps.size()));
+        mButtonRedo.setEnabled(!working);
         mButtonDeblur.setEnabled(loaded && !working);
         mButtonUpscale.setEnabled(loaded && !working);
         mButtonSave.setEnabled(loaded && !working);
@@ -761,7 +818,8 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
      */
     private void startInitialLoad(EditorState editorState) {
         Activity activity = mNavigator.getActivity();
-        mProgressDialog.show(false, 0, activity.getString(R.string.loading_image));
+        mProgressDialog.show(false, 0, activity.getString(R.string.loading_image),
+                () -> onDecodeCancelRequested("startInitialLoad"));
         AtomicBoolean delivered = new AtomicBoolean(false);
         AtomicBoolean disposed = new AtomicBoolean(false);
         AtomicReference<LoadResult> pendingResult = new AtomicReference<>();
@@ -879,7 +937,8 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
      */
     private void restorePreviews(EditorState editorState) {
         Activity activity = mNavigator.getActivity();
-        mProgressDialog.show(false, 0, activity.getString(R.string.loading_image));
+        mProgressDialog.show(false, 0, activity.getString(R.string.loading_image),
+                () -> onDecodeCancelRequested("restorePreviews"));
         AtomicBoolean delivered = new AtomicBoolean(false);
         AtomicBoolean disposed = new AtomicBoolean(false);
         AtomicReference<RestorePreviewResult> pendingResult = new AtomicReference<>();
@@ -963,16 +1022,23 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
                         // the persisted working file is gone or undecodable
                         // (e.g. purged): the session drops the applied ops —
                         // the preview ops must always match the replayed
-                        // save chain
+                        // save chain; a redo above the dead working pointer
+                        // is meaningless with them
                         currentState.mAppliedOps.clear();
+                        currentState.mRedoneOps.clear();
                         currentState.mWorkingTempPath = null;
                         currentState.mShowingDeblurred = false;
                     }
                     // re-register the restored op temps into THIS process's
                     // session list so the dispose cleanup covers them and
-                    // undo can pop them (the list is transient)
+                    // undo can pop them (the list is transient); the redo
+                    // temps are equally live (a redo re-points the working
+                    // image at them), register them too
                     for (AppliedOp appliedOp : currentState.mAppliedOps) {
                         registerSessionFile(new File(appliedOp.mTempPath));
+                    }
+                    for (AppliedOp redoneOp : currentState.mRedoneOps) {
+                        registerSessionFile(new File(redoneOp.mTempPath));
                     }
                     mEditorState.onNext(currentState);
                 }));
@@ -1033,10 +1099,13 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
     }
 
     /**
-     * Undo the LAST applied op: delete its temp file, revert the working
-     * pointer to the previous op (or the source when the stack empties —
-     * which also returns to the passthrough save semantics), then
-     * re-decode and display the reverted working image
+     * Undo the LAST applied op: move it to the redo stack (its temp file
+     * is KEPT and stays session-registered so a redo can re-apply it
+     * without re-inference), revert the working pointer to the previous
+     * op (or the source when the stack empties — which also returns to
+     * the passthrough save semantics), then re-decode and display the
+     * reverted working image. The state is mutated BEFORE the async
+     * decode so a process death snapshot never shows a half-undone stack.
      */
     private void undoLastOp() {
         if (mProgressDialog.isWorking()) {
@@ -1047,7 +1116,8 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
             return;
         }
         Activity activity = mNavigator.getActivity();
-        mProgressDialog.show(false, 0, activity.getString(R.string.loading_image));
+        mProgressDialog.show(false, 0, activity.getString(R.string.loading_image),
+                () -> onDecodeCancelRequested("undoLastOp"));
         AppliedOp popped = editorState.mAppliedOps
                 .remove(editorState.mAppliedOps.size() - 1);
         final String revertedPath = editorState.mAppliedOps.isEmpty()
@@ -1055,33 +1125,45 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
                 : editorState.mAppliedOps
                         .get(editorState.mAppliedOps.size() - 1).mTempPath;
         editorState.mWorkingTempPath = revertedPath;
-        // the popped temp leaves the session list and is deleted here
-        unregisterSessionFile(popped.mTempPath);
-        new File(popped.mTempPath).delete();
+        // the popped op moves to the redo stack, its temp file stays (the
+        // session registration covers it, the aged purge protection
+        // includes the redo temps)
+        editorState.mRedoneOps.add(popped);
         AtomicBoolean delivered = new AtomicBoolean(false);
         AtomicBoolean disposed = new AtomicBoolean(false);
-        AtomicReference<Bitmap> pendingResult = new AtomicReference<>();
+        AtomicReference<UndoResult> pendingResult = new AtomicReference<>();
         mRxDisposer.add("undoLastOp", Single.fromCallable(() -> {
-                    Bitmap reverted = revertedPath != null
-                            ? mImageHelper.decodeFullBitmap(Uri.fromFile(
-                                    new File(revertedPath)))
-                            : null;
-                    pendingResult.set(reverted);
-                    if (disposed.get()
-                            && pendingResult.compareAndSet(reverted, null)) {
-                        recycleBitmap(reverted);
+                    UndoResult result;
+                    if (revertedPath == null) {
+                        // the stack emptied: the undo reverts to the
+                        // untouched source, there is no bitmap to decode —
+                        // the wrapper keeps the Rx value non-null (a null
+                        // callable result would throw a spurious
+                        // NullPointerException and take the error branch)
+                        result = new UndoResult(null, true);
+                    } else {
+                        result = new UndoResult(mImageHelper.decodeFullBitmap(
+                                Uri.fromFile(new File(revertedPath))), false);
                     }
-                    return reverted;
+                    pendingResult.set(result);
+                    if (disposed.get()
+                            && pendingResult.compareAndSet(result, null)) {
+                        recycleBitmap(result.mReverted);
+                    }
+                    return result;
                 })
                 .doOnDispose(() -> {
                     disposed.set(true);
                     if (!delivered.get()) {
-                        recycleBitmap(pendingResult.getAndSet(null));
+                        UndoResult result = pendingResult.getAndSet(null);
+                        if (result != null) {
+                            recycleBitmap(result.mReverted);
+                        }
                     }
                 })
                 .subscribeOn(Schedulers.from(mExecutorService))
                 .observeOn(AndroidSchedulers.mainThread())
-                .subscribe((reverted, throwable) -> {
+                .subscribe((result, throwable) -> {
                     delivered.set(true);
                     pendingResult.set(null);
                     mProgressDialog.hide();
@@ -1095,7 +1177,106 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
                     }
                     EditorState currentState = mEditorState.getValue();
                     if (currentState == null) {
-                        recycleBitmap(reverted);
+                        recycleBitmap(result.mReverted);
+                        return;
+                    }
+                    if (result.mBackToSource) {
+                        // the stack emptied: drop the working preview so the
+                        // untouched source shows through with the passthrough
+                        // semantics
+                        if (mPreviewWorking != null) {
+                            // the replaced working preview may be the compare
+                            // display source, close the compare before
+                            // recycling it
+                            if (mZoomPanController != null) {
+                                mZoomPanController.endCompare();
+                            }
+                            mPreviewWorking.recycle();
+                            mPreviewWorking = null;
+                        }
+                        currentState.mShowingDeblurred = false;
+                        currentState.mHasUnsavedChanges = false;
+                    } else {
+                        if (mPreviewWorking != null) {
+                            // the replaced working preview may be the compare
+                            // display source, close the compare before
+                            // recycling it
+                            if (mZoomPanController != null) {
+                                mZoomPanController.endCompare();
+                            }
+                            mPreviewWorking.recycle();
+                        }
+                        mPreviewWorking = result.mReverted;
+                        currentState.mShowingDeblurred =
+                                !currentState.mAppliedOps.isEmpty();
+                        // an emptied stack returns to the passthrough semantics
+                        currentState.mHasUnsavedChanges =
+                                !currentState.mAppliedOps.isEmpty();
+                    }
+                    mEditorState.onNext(currentState);
+                }));
+    }
+
+    /**
+     * Re-apply the most recently undone op: pop the redo stack back onto
+     * the applied ops, re-point the working temp at the op's RETAINED
+     * preview temp (no model re-inference) and re-decode it for the
+     * display, exactly like an undo re-decodes its reverted pointer. The
+     * state is mutated BEFORE the async decode (process-death
+     * consistency, see {@link #undoLastOp()}).
+     */
+    private void redoOp() {
+        if (mProgressDialog.isWorking()) {
+            return;
+        }
+        EditorState editorState = mEditorState.getValue();
+        if (editorState == null || editorState.mRedoneOps.isEmpty()) {
+            return;
+        }
+        Activity activity = mNavigator.getActivity();
+        mProgressDialog.show(false, 0, activity.getString(R.string.loading_image),
+                () -> onDecodeCancelRequested("redoOp"));
+        AppliedOp redone = editorState.mRedoneOps
+                .remove(editorState.mRedoneOps.size() - 1);
+        editorState.mAppliedOps.add(redone);
+        final String redonePath = redone.mTempPath;
+        editorState.mWorkingTempPath = redonePath;
+        AtomicBoolean delivered = new AtomicBoolean(false);
+        AtomicBoolean disposed = new AtomicBoolean(false);
+        AtomicReference<Bitmap> pendingResult = new AtomicReference<>();
+        mRxDisposer.add("redoOp", Single.fromCallable(() -> {
+                    Bitmap reapplied = mImageHelper.decodeFullBitmap(Uri.fromFile(
+                            new File(redonePath)));
+                    pendingResult.set(reapplied);
+                    if (disposed.get()
+                            && pendingResult.compareAndSet(reapplied, null)) {
+                        recycleBitmap(reapplied);
+                    }
+                    return reapplied;
+                })
+                .doOnDispose(() -> {
+                    disposed.set(true);
+                    if (!delivered.get()) {
+                        recycleBitmap(pendingResult.getAndSet(null));
+                    }
+                })
+                .subscribeOn(Schedulers.from(mExecutorService))
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe((reapplied, throwable) -> {
+                    delivered.set(true);
+                    pendingResult.set(null);
+                    mProgressDialog.hide();
+                    if (throwable != null) {
+                        mLogger.e(TAG, throwable.getMessage(), throwable);
+                        Toast.makeText(activity,
+                                R.string.failed_to_load_image,
+                                Toast.LENGTH_LONG).show();
+                        updateActionControls(mEditorState.getValue());
+                        return;
+                    }
+                    EditorState currentState = mEditorState.getValue();
+                    if (currentState == null) {
+                        recycleBitmap(reapplied);
                         return;
                     }
                     if (mPreviewWorking != null) {
@@ -1107,12 +1288,10 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
                         }
                         mPreviewWorking.recycle();
                     }
-                    mPreviewWorking = reverted;
-                    currentState.mShowingDeblurred =
-                            !currentState.mAppliedOps.isEmpty();
-                    // an emptied stack returns to the passthrough semantics
-                    currentState.mHasUnsavedChanges =
-                            !currentState.mAppliedOps.isEmpty();
+                    mPreviewWorking = reapplied;
+                    // the op is re-applied on top of the stack
+                    currentState.mShowingDeblurred = true;
+                    currentState.mHasUnsavedChanges = true;
                     mEditorState.onNext(currentState);
                 }));
     }
@@ -1146,9 +1325,40 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
     }
 
     /**
+     * Cancel click handler of a CHECKPOINT-BACKED pipeline dialog (the
+     * engine aborts at its next per-tile/per-forward checkpoint): flag the
+     * running pipeline's fresh per-pipeline flag, hide the dialog and
+     * restore the controls. The Rx subscription is deliberately NOT
+     * disposed here: the delivered checkpoint error is the single cancel
+     * path (the pipeline's error consumer recognizes the
+     * {@link PipelineCancelledException} and silently restores), so a
+     * pipeline started right after this cancel can never be aborted by
+     * the stale flag — it carries a fresh one
+     */
+    private void onCancellablePipelineCancelRequested(AtomicBoolean cancelFlag) {
+        cancelFlag.set(true);
+        mProgressDialog.hide();
+        updateActionControls(mEditorState.getValue());
+    }
+
+    /**
+     * Cancel click handler of a CHECKPOINT-LESS pipeline dialog (the
+     * decode/restore/undo/redo paths have no engine checkpoint): dispose
+     * the pipeline (the doOnDispose recycling cleans up), hide the dialog
+     * and restore the controls
+     */
+    private void onDecodeCancelRequested(String rxKey) {
+        mRxDisposer.dispose(rxKey);
+        mProgressDialog.hide();
+        updateActionControls(mEditorState.getValue());
+    }
+
+    /**
      * Deblur behind the busy-guard at the working cap, applied to the
      * CURRENT working image; the result is persisted to a temp file and
-     * shown; failures are toasts, retry stays allowed.
+     * shown; failures are toasts, retry stays allowed. The dialog carries
+     * a cancel button backed by the engine's checkpoint (the fresh
+     * per-pipeline flag is checked before every forward).
      */
     private void deblurPreview() {
         if (mProgressDialog.isWorking()) {
@@ -1159,15 +1369,18 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
             return;
         }
         Activity activity = mNavigator.getActivity();
+        AtomicBoolean cancelFlag = new AtomicBoolean(false);
         mProgressDialog.show(false, 0,
-                activity.getString(R.string.photo_restore_deblurring_progress));
+                activity.getString(R.string.photo_restore_deblurring_progress),
+                () -> onCancellablePipelineCancelRequested(cancelFlag));
         int workingCap = suggestedPhotoRestoreWorkingCap(mAppContext);
         Uri inputUri = readWorkingUri(editorState);
         AtomicBoolean delivered = new AtomicBoolean(false);
         AtomicBoolean disposed = new AtomicBoolean(false);
         AtomicReference<DeblurPreviewResult> pendingResult = new AtomicReference<>();
         mRxDisposer.add("deblurPreview", Single.fromCallable(() -> {
-                    DeblurPreviewResult result = deblurTask(inputUri, workingCap);
+                    DeblurPreviewResult result = deblurTask(inputUri, workingCap,
+                            () -> mIsDisposed || cancelFlag.get());
                     pendingResult.set(result);
                     if (disposed.get()
                             && pendingResult.compareAndSet(result, null)) {
@@ -1187,6 +1400,15 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
                     delivered.set(true);
                     pendingResult.set(null);
                     mProgressDialog.hide();
+                    if (throwable instanceof PipelineCancelledException) {
+                        // the dialog cancel checkpoint abort is a silent
+                        // restore, not a failure: dispose the delivered
+                        // pipeline (hygiene) and restore the controls,
+                        // never an error toast
+                        mRxDisposer.dispose("deblurPreview");
+                        updateActionControls(mEditorState.getValue());
+                        return;
+                    }
                     if (throwable != null) {
                         // the CvException of a memory-starved forward
                         // arrives here as a plain throwable (:app has no
@@ -1207,8 +1429,12 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
     /**
      * Preview deblur on a background thread (decode to cap with exact
      * rescale, then persist)
+     *
+     * @param cancelled abort hook of the running pipeline's dialog cancel
+     *                  (checked by the engine before its forward)
      */
-    private DeblurPreviewResult deblurTask(Uri sourceUri, int workingCap)
+    private DeblurPreviewResult deblurTask(Uri sourceUri, int workingCap,
+                                           CancelledCheck cancelled)
             throws IOException {
         Bitmap input = mImageHelper.decodeDownscaledBitmap(sourceUri, workingCap);
         try {
@@ -1224,11 +1450,18 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
                     input = scaled;
                 }
             }
-            Bitmap deblurred = mPhotoRestoreEngine.deblurPreview(input, workingCap);
+            Bitmap deblurred = mPhotoRestoreEngine.deblurPreview(input,
+                    workingCap, cancelled);
             File deblurredFile = mImageHelper.createImageTempFile(
                     DEBLUR_FILE_PREFIX + System.currentTimeMillis() + ".jpg",
                     deblurred);
             return new DeblurPreviewResult(deblurredFile, deblurred);
+        } catch (PipelineCancelledException e) {
+            // the dialog cancel checkpoint abort must reach the error
+            // consumer UNwrapped: a cancel is a silent restore, never a
+            // deblur failure (the input bitmap is recycled by the finally
+            // below)
+            throw e;
         } catch (Exception | OutOfMemoryError e) {
             // RxJava rethrows fatal throwables (e.g. OutOfMemoryError)
             // instead of delivering them to the error consumer, wrap it
@@ -1289,8 +1522,9 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
      * 4x upscale behind the busy-guard, applied to the CURRENT working
      * image, gated on the Swin2SR model download; the result is persisted
      * to a temp file and shown; failures are toasts, retry stays allowed.
-     * The dialog carries a cancel button (the pipeline disposes behind
-     * it).
+     * The dialog carries a cancel button backed by the engine's
+     * checkpoint (the fresh per-pipeline flag is checked at the top of
+     * every tile iteration).
      */
     private void upscalePreview() {
         if (mProgressDialog.isWorking()) {
@@ -1305,16 +1539,18 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
             return;
         }
         Activity activity = mNavigator.getActivity();
+        AtomicBoolean cancelFlag = new AtomicBoolean(false);
         mProgressDialog.show(false, 0,
                 activity.getString(R.string.photo_restore_upscaling_progress),
-                this::onUpscaleCancelRequested);
+                () -> onCancellablePipelineCancelRequested(cancelFlag));
         Uri inputUri = readWorkingUri(editorState);
         AtomicBoolean delivered = new AtomicBoolean(false);
         AtomicBoolean disposed = new AtomicBoolean(false);
         AtomicReference<UpscalePreviewResult> pendingResult = new AtomicReference<>();
         mRxDisposer.add("upscalePreview", Single.fromCallable(() -> {
                     UpscalePreviewResult result = upscaleTask(inputUri,
-                            UPSCALE_PREVIEW_CAP);
+                            UPSCALE_PREVIEW_CAP,
+                            () -> mIsDisposed || cancelFlag.get());
                     pendingResult.set(result);
                     if (disposed.get()
                             && pendingResult.compareAndSet(result, null)) {
@@ -1334,6 +1570,15 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
                     delivered.set(true);
                     pendingResult.set(null);
                     mProgressDialog.hide();
+                    if (throwable instanceof PipelineCancelledException) {
+                        // the dialog cancel checkpoint abort is a silent
+                        // restore, not a failure: dispose the delivered
+                        // pipeline (hygiene) and restore the controls,
+                        // never an error toast
+                        mRxDisposer.dispose("upscalePreview");
+                        updateActionControls(mEditorState.getValue());
+                        return;
+                    }
                     if (throwable != null) {
                         // the CvException of a memory-starved forward
                         // arrives here as a plain throwable (:app has no
@@ -1371,28 +1616,14 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
     }
 
     /**
-     * Cancel request of the upscale preview dialog: abort the pipeline
-     * (the doOnDispose path recycles the abandoned result), restore the
-     * action controls
-     */
-    private void onUpscaleCancelRequested() {
-        // ACCEPTED bounded window: the disposed Swin2SR callable keeps
-        // running to completion in the WeightedThreadPool(5) executor, so
-        // a pipeline started right after the cancel can transiently run
-        // concurrently with it (violating the engine's serialize-calls
-        // contract only within this window); the failure mode is the
-        // caught CvException -> error toast, so no serialization
-        // machinery is added for it
-        mRxDisposer.dispose("upscalePreview");
-        mProgressDialog.hide();
-        updateActionControls(mEditorState.getValue());
-    }
-
-    /**
      * Preview upscale on a background thread (decode the working image to
      * the cap with exact rescale, then persist)
+     *
+     * @param cancelled abort hook of the running pipeline's dialog cancel
+     *                  (checked by the engine at the top of every tile)
      */
-    private UpscalePreviewResult upscaleTask(Uri inputUri, int cap)
+    private UpscalePreviewResult upscaleTask(Uri inputUri, int cap,
+                                             CancelledCheck cancelled)
             throws IOException {
         Bitmap input = mImageHelper.decodeDownscaledBitmap(inputUri, cap);
         try {
@@ -1412,11 +1643,18 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
                     R.string.photo_restore_upscaling_progress);
             Bitmap upscaled = mPhotoRestoreEngine.upscalePreview(input, cap,
                     (done, total) -> reportTiledProgress(progressMessage,
-                            done, total));
+                            done, total),
+                    cancelled);
             File upscaledFile = mImageHelper.createImageTempFile(
                     UPSCALE_FILE_PREFIX + System.currentTimeMillis() + ".jpg",
                     upscaled);
             return new UpscalePreviewResult(upscaledFile, upscaled);
+        } catch (PipelineCancelledException e) {
+            // the dialog cancel checkpoint abort must reach the error
+            // consumer UNwrapped: a cancel is a silent restore, never an
+            // upscale failure (the input bitmap is recycled by the
+            // finally below)
+            throw e;
         } catch (Exception | OutOfMemoryError e) {
             // RxJava rethrows fatal throwables (e.g. OutOfMemoryError)
             // instead of delivering them to the error consumer, wrap it
@@ -1583,14 +1821,27 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
                 : activity.getString(OP_UPSCALE.equals(appliedOps.get(0).mOp)
                         ? R.string.photo_restore_full_res_upscale_progress
                         : R.string.photo_restore_full_res_deblur_progress);
-        mProgressDialog.show(false, 0, initialMessage);
+        AtomicBoolean cancelFlag = new AtomicBoolean(false);
+        mProgressDialog.show(false, 0, initialMessage,
+                () -> onCancellablePipelineCancelRequested(cancelFlag));
         Uri sourceUri = readSourceUri(editorState);
         mRxDisposer.add("saveImage", Single.fromCallable(() ->
-                        saveTask(sourceUri, appliedOps, progress))
+                        saveTask(sourceUri, appliedOps, progress,
+                                () -> mIsDisposed || cancelFlag.get()))
                 .subscribeOn(Schedulers.from(mExecutorService))
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe((saved, throwable) -> {
                     mProgressDialog.hide();
+                    if (throwable instanceof PipelineCancelledException) {
+                        // the dialog cancel checkpoint abort is a silent
+                        // restore, not a failure: dispose the delivered
+                        // pipeline (hygiene) and restore the controls,
+                        // never an error toast — no partial file exists
+                        // (the insert runs only after the whole replay)
+                        mRxDisposer.dispose("saveImage");
+                        updateActionControls(mEditorState.getValue());
+                        return;
+                    }
                     if (throwable != null) {
                         // the replayed pipeline failing (typically the
                         // native dnn "Insufficient memory" CvException) is
@@ -1613,8 +1864,15 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
                         // save CONSUMES the edits (step-strict): the stack
                         // clears so a session restored after this point is
                         // a clean passthrough editor — no ambiguous
-                        // half-saved middle state
+                        // half-saved middle state; the redo branch dies
+                        // with the edits (its temps are now orphaned and
+                        // deleted)
                         editorState.mAppliedOps.clear();
+                        for (AppliedOp redoneOp : editorState.mRedoneOps) {
+                            unregisterSessionFile(redoneOp.mTempPath);
+                            new File(redoneOp.mTempPath).delete();
+                        }
+                        editorState.mRedoneOps.clear();
                         editorState.mWorkingTempPath = null;
                         editorState.mShowingDeblurred = false;
                         editorState.mHasUnsavedChanges = false;
@@ -1653,7 +1911,8 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
      */
     @SuppressLint("MissingPermission")
     private boolean saveTask(Uri sourceUri, List<AppliedOp> appliedOps,
-                             FullResProgressListener progress) {
+                             FullResProgressListener progress,
+                             CancelledCheck cancelled) {
         Bitmap working = null;
         try {
             working = mImageHelper.decodeFullBitmap(sourceUri);
@@ -1667,7 +1926,8 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
                         try {
                             next = mPhotoRestoreEngine.upscaleFull(capped,
                                     UPSCALE_TILE_OVERLAP,
-                                    progress.stageListener(appliedOp.mOp));
+                                    progress.stageListener(appliedOp.mOp),
+                                    cancelled);
                         } finally {
                             if (capped != working) {
                                 capped.recycle();
@@ -1677,8 +1937,14 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
                         int tileSize = fullResTileSize();
                         int overlap = tileSize / TILE_OVERLAP_DIVISOR;
                         next = mPhotoRestoreEngine.deblurFull(working, tileSize,
-                                overlap, progress.stageListener(appliedOp.mOp));
+                                overlap, progress.stageListener(appliedOp.mOp),
+                                cancelled);
                     }
+                } catch (PipelineCancelledException e) {
+                    // the dialog cancel checkpoint abort must stay UNwrapped
+                    // (no stage attribution — a cancel is not a stage
+                    // failure), the outer rethrow below delivers it
+                    throw e;
                 } catch (Exception | OutOfMemoryError e) {
                     // surface the failing stage to the error consumer (the
                     // toast picks the stage-matching copy); RxJava rethrows
@@ -1694,6 +1960,10 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
             return mMediaHelper.insertImage(working, title, title,
                     Bitmap.CompressFormat.JPEG,
                     mSettingsSharedPreferences.getSaveQuality()) != null;
+        } catch (PipelineCancelledException e) {
+            // a cancel is a silent restore, never a save failure — rethrow
+            // UNwrapped so the error consumer recognizes it
+            throw e;
         } catch (Exception | OutOfMemoryError e) {
             if (e instanceof PipelineFailureException) {
                 throw (PipelineFailureException) e;
@@ -1809,14 +2079,28 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
         FullResProgressListener progress = new FullResProgressListener(
                 activity.getString(R.string.photo_restore_full_res_deblur_progress),
                 activity.getString(R.string.photo_restore_full_res_upscale_progress));
-        mProgressDialog.show(false, 0, activity.getString(R.string.preparing_share));
+        AtomicBoolean cancelFlag = new AtomicBoolean(false);
+        mProgressDialog.show(false, 0, activity.getString(R.string.preparing_share),
+                () -> onCancellablePipelineCancelRequested(cancelFlag));
         Uri sourceUri = readSourceUri(editorState);
         mRxDisposer.add("shareImage", Single.fromCallable(() ->
-                        buildShareFile(sourceUri, appliedOps, progress))
+                        buildShareFile(sourceUri, appliedOps, progress,
+                                () -> mIsDisposed || cancelFlag.get()))
                 .subscribeOn(Schedulers.from(mExecutorService))
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe((file, throwable) -> {
                     mProgressDialog.hide();
+                    if (throwable instanceof PipelineCancelledException) {
+                        // the dialog cancel checkpoint abort is a silent
+                        // restore, not a failure: dispose the delivered
+                        // pipeline (hygiene) and restore the controls,
+                        // never an error toast — no partial share file
+                        // exists (it is written only after the whole
+                        // replay)
+                        mRxDisposer.dispose("shareImage");
+                        updateActionControls(mEditorState.getValue());
+                        return;
+                    }
                     if (throwable != null) {
                         // the replayed pipeline failure surfaces as the
                         // error toast (retry allowed, the cached nets
@@ -1848,10 +2132,12 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
     /**
      * Build the temp file of the processed image to share — the
      * STEP-STRICT op replay (empty ops = the untouched source); failures
-     * wrapped
+     * wrapped, the dialog cancel checkpoint abort rethrown unwrapped (see
+     * saveTask)
      */
     private File buildShareFile(Uri sourceUri, List<AppliedOp> appliedOps,
-                                FullResProgressListener progress) {
+                                FullResProgressListener progress,
+                                CancelledCheck cancelled) {
         Bitmap working = null;
         try {
             working = mImageHelper.decodeFullBitmap(sourceUri);
@@ -1865,7 +2151,8 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
                         try {
                             next = mPhotoRestoreEngine.upscaleFull(capped,
                                     UPSCALE_TILE_OVERLAP,
-                                    progress.stageListener(appliedOp.mOp));
+                                    progress.stageListener(appliedOp.mOp),
+                                    cancelled);
                         } finally {
                             if (capped != working) {
                                 capped.recycle();
@@ -1875,8 +2162,13 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
                         int tileSize = fullResTileSize();
                         int overlap = tileSize / TILE_OVERLAP_DIVISOR;
                         next = mPhotoRestoreEngine.deblurFull(working, tileSize,
-                                overlap, progress.stageListener(appliedOp.mOp));
+                                overlap, progress.stageListener(appliedOp.mOp),
+                                cancelled);
                     }
+                } catch (PipelineCancelledException e) {
+                    // the dialog cancel checkpoint abort must stay UNwrapped
+                    // (no stage attribution — see saveTask)
+                    throw e;
                 } catch (Exception | OutOfMemoryError e) {
                     // surface the failing stage to the error consumer (see
                     // saveTask)
@@ -1890,6 +2182,10 @@ public class PhotoRestoreEditorPage extends StatefulView<Activity> implements Re
                     SHARE_FILE_PREFIX + System.currentTimeMillis() + ".jpg",
                     working, Bitmap.CompressFormat.JPEG,
                     mSettingsSharedPreferences.getSaveQuality());
+        } catch (PipelineCancelledException e) {
+            // a cancel is a silent restore, never a share failure — rethrow
+            // UNwrapped so the error consumer recognizes it
+            throw e;
         } catch (Exception | OutOfMemoryError e) {
             if (e instanceof PipelineFailureException) {
                 throw (PipelineFailureException) e;

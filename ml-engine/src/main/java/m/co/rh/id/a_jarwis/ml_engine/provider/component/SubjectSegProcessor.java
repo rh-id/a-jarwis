@@ -14,6 +14,8 @@ import org.opencv.imgproc.Imgproc;
 import java.util.ArrayList;
 import java.util.List;
 
+import m.co.rh.id.a_jarwis.ml_engine.model.CancelledCheck;
+import m.co.rh.id.a_jarwis.ml_engine.model.PipelineCancelledException;
 import m.co.rh.id.alogger.ILogger;
 
 /**
@@ -57,9 +59,10 @@ import m.co.rh.id.alogger.ILogger;
  * (measured by the issue-#4 SPIKE #2) — this is why the processor cache is
  * session-lifetime and the release-on-dispose + nudge pattern is mandatory.
  * <p>
- * A processor instance must never have its {@link #computeMask(Bitmap)}
- * invoked concurrently, callers are expected to serialize their calls on
- * one instance (e.g. through a single-thread executor). Once
+ * A processor instance must never have its
+ * {@link #computeMask(Bitmap, CancelledCheck)} invoked concurrently, callers
+ * are expected to serialize their calls on one instance (e.g. through a
+ * single-thread executor). Once
  * {@link #release()} is invoked the instance is dead: it must be discarded
  * and never used again, the {@link MLEngineInstance} cache recreates a
  * fresh processor on demand (through the native-heap settle of
@@ -133,10 +136,15 @@ class SubjectSegProcessor extends NetProcessor {
      * bitmap.
      *
      * @param input bitmap to be segmented, never recycled by this method
+     * @param cancelled abort hook, checked immediately before the single
+     * native forward so a dead consumer can stop the pipeline (throws
+     * PipelineCancelledException — the finally below releases every Mat,
+     * the cached net is never released here)
      * @return the native mask Mat (CV_8U single channel) matching the input
      * dimensions, the caller owns it and must release() it
      */
-    public synchronized Mat computeMask(Bitmap input) {
+    public synchronized Mat computeMask(Bitmap input,
+                                        CancelledCheck cancelled) {
         checkNotReleased();
         int width = input.getWidth();
         int height = input.getHeight();
@@ -194,6 +202,13 @@ class SubjectSegProcessor extends NetProcessor {
                     new Scalar(0, 0, 0), false, false);
             normalized.release();
             normalized = null;
+            // the cancel checkpoint fires immediately before the single
+            // native forward (the finally below releases every Mat)
+            if (cancelled.isCancelled()) {
+                throw new PipelineCancelledException(
+                        "SubjectSeg segmentation aborted: the consumer is"
+                                + " cancelled");
+            }
             mModelNet.setInput(blob);
             output = mModelNet.forward();
             blob.release();
@@ -374,7 +389,8 @@ class SubjectSegProcessor extends NetProcessor {
      * report "no subject detected" instead of compositing an empty edit
      * result.
      *
-     * @param mask mask created by {@link #computeMask(Bitmap)}
+     * @param mask mask created by
+     * {@link #computeMask(Bitmap, CancelledCheck)}
      * @return true when the mask covers the minimum subject area ratio
      */
     static boolean hasSubject(Mat mask) {

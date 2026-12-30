@@ -47,27 +47,27 @@ public class STEngine {
 
     public Bitmap applyMosaic(Bitmap bitmap) {
         return mMLEngine.get().getSTProcessor(modelTypeForTheme(THEME_MOSAIC))
-                .process(bitmap);
+                .process(bitmap, () -> false);
     }
 
     public Bitmap applyCandy(Bitmap bitmap) {
         return mMLEngine.get().getSTProcessor(modelTypeForTheme(THEME_CANDY))
-                .process(bitmap);
+                .process(bitmap, () -> false);
     }
 
     public Bitmap applyRainPrincess(Bitmap bitmap) {
         return mMLEngine.get().getSTProcessor(modelTypeForTheme(THEME_RAIN_PRINCESS))
-                .process(bitmap);
+                .process(bitmap, () -> false);
     }
 
     public Bitmap applyUdnie(Bitmap bitmap) {
         return mMLEngine.get().getSTProcessor(modelTypeForTheme(THEME_UDNIE))
-                .process(bitmap);
+                .process(bitmap, () -> false);
     }
 
     public Bitmap applyPointilism(Bitmap bitmap) {
         return mMLEngine.get().getSTProcessor(modelTypeForTheme(THEME_POINTILISM))
-                .process(bitmap);
+                .process(bitmap, () -> false);
     }
 
     /**

@@ -89,6 +89,7 @@
     <string name="restoring_progress">Endurheimti breytingar…</string>
     <string name="brush_size">Pensilstærð</string>
     <string name="undo">Afturkalla</string>
+    <string name="redo">Endurtaka</string>
     <string name="reset">Endurstilla</string>
     <string name="apply_history_full">Ferillinn er fullur. Vistaðu eða deildu niðurstöðunni til að byrja nýja breytingu.</string>
     <string name="error_insufficient_memory">Ekki nægt minni til að vinna úr þessari mynd</string>
@@ -128,6 +129,7 @@
     <string name="photo_restore_msg_effective_scale">Inntakið verður aðlagað að %1$d px áður en 4× stækkunin fer fram; raunveruleg stækkun %2$s×.</string>
     <string name="photo_restore_upscale">Stækka 4×</string>
     <string name="photo_restore_undo">Afturkalla (%1$d)</string>
+    <string name="photo_restore_redo">Endurtaka (%1$d)</string>
     <string name="photo_restore_upscaling_progress">Stækkun… þetta getur tekið tíma</string>
     <string name="photo_restore_full_res_upscale_progress">Stækkun í fullri upplausn…</string>
     <string name="photo_restore_error_upscale_failed">Stækkun mistókst</string>

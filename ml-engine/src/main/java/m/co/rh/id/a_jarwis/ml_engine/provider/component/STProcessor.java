@@ -12,14 +12,17 @@ import org.opencv.imgproc.Imgproc;
 import java.util.ArrayList;
 import java.util.List;
 
+import m.co.rh.id.a_jarwis.ml_engine.model.CancelledCheck;
+import m.co.rh.id.a_jarwis.ml_engine.model.PipelineCancelledException;
 import m.co.rh.id.alogger.ILogger;
 
 /**
  * Processor of the neural style transfer models (the themes defined in
  * {@link STEngine}), restyles the given bitmap with the theme's model.
  * <p>
- * A processor instance must never have its {@link #process(Bitmap)}
- * invoked concurrently, callers are expected to serialize their calls on one
+ * A processor instance must never have its
+ * {@link #process(Bitmap, CancelledCheck)} invoked concurrently, callers are
+ * expected to serialize their calls on one
  * instance (e.g. through a single-thread executor). Once
  * {@link #release()} is invoked the instance is dead: it must be discarded
  * and never used again, the {@link MLEngineInstance} cache evicts instances
@@ -37,9 +40,14 @@ class STProcessor extends NetProcessor {
      * Restyle the given bitmap with this processor's model.
      *
      * @param input bitmap to be styled, never recycled by this method
+     * @param cancelled abort hook, checked immediately before the single
+     * native forward so a dead consumer can stop the pipeline (throws
+     * PipelineCancelledException — the finally below releases every Mat,
+     * the cached net is never released here)
      * @return the stylized bitmap, the caller owns it
      */
-    public synchronized Bitmap process(Bitmap input) {
+    public synchronized Bitmap process(Bitmap input,
+                                       CancelledCheck cancelled) {
         checkNotReleased();
         Mat rgba = null;
         Mat blob = null;
@@ -53,6 +61,13 @@ class STProcessor extends NetProcessor {
             double scale = 540.0 / Math.max(width, height);
             blob = preProcess(rgba, scale);
             mLogger.d(mTag, "preProcess_mat:" + blob);
+            // the cancel checkpoint fires immediately before the single
+            // native forward (the finally below releases every Mat)
+            if (cancelled.isCancelled()) {
+                throw new PipelineCancelledException(
+                        "Style transfer aborted: the consumer is"
+                                + " cancelled");
+            }
             mModelNet.setInput(blob);
             output = mModelNet.forward();
             result = postProcess(output, scale);
@@ -76,7 +91,8 @@ class STProcessor extends NetProcessor {
     /**
      * Build the model input blob from the RGBA image: convert to RGB, resize
      * by the given scale and wrap into a blob (the full-resolution RGBA image
-     * stays owned by {@link #process(Bitmap)} and is released by its finally).
+     * stays owned by {@link #process(Bitmap, CancelledCheck)} and is released
+     * by its finally).
      * The RGB intermediate is dead once the blob exists, it is released on
      * every path.
      */
@@ -98,7 +114,8 @@ class STProcessor extends NetProcessor {
      * resized back towards the input resolution. The unpacked mats are
      * released on every path, the blob itself must outlive the unpacking
      * (the per-image mats share its memory before the conversion) and is
-     * released by the {@link #process(Bitmap)} finally after this returns.
+     * released by the {@link #process(Bitmap, CancelledCheck)} finally after
+     * this returns.
      */
     private Bitmap postProcess(Mat image, double scale) {
         int height = (int) (image.size(2) / scale);
