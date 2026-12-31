@@ -1,0 +1,22 @@
+<!--
+    Image utilities op icon: rotate (the Material "rotate_right" circular
+    arrow with its solid head), 24dp white-path vector in the home-menu
+    icon style (see ic_image_utilities_black) with NO baked tint — the
+    editor's op tile colors the icon per selection state.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="960"
+    android:viewportHeight="960">
+  <!-- circular arc, the top-right quadrant left open for the head -->
+  <path
+      android:strokeColor="@android:color/white"
+      android:strokeWidth="56"
+      android:strokeLineCap="round"
+      android:pathData="M700,270 A280,280 0 1 0 760,480"/>
+  <!-- solid clockwise head at the arc end -->
+  <path
+      android:fillColor="@android:color/white"
+      android:pathData="M730,350 L900,460 L720,570 Z"/>
+</vector>

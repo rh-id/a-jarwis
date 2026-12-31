@@ -15,6 +15,7 @@ import androidx.annotation.RequiresApi;
 import androidx.exifinterface.media.ExifInterface;
 
 import java.io.BufferedOutputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -68,9 +69,12 @@ public class ImageHelper {
     private static final String TAG = ImageHelper.class.getName();
     /**
      * Cap for the longest side of a full resolution decode result,
-     * applied only as an OutOfMemoryError fallback
+     * applied only as an OutOfMemoryError fallback. Public because the
+     * image-utilities editor (issue #42) pre-checks every source against
+     * the SAME threshold before decoding at full resolution, so its
+     * "result capped" note reports exactly the cap the decode may apply.
      */
-    private static final int MAX_DECODE_DIMENSION = 4096;
+    public static final int MAX_DECODE_DIMENSION = 4096;
     /**
      * Cap for the inSampleSize escalation on OutOfMemoryError,
      * the decode is given up when the decode still fails at this sample size
@@ -236,6 +240,205 @@ public class ImageHelper {
      */
     public Bitmap cropBitmap(Bitmap bitmap, Rect dest) {
         return Bitmap.createBitmap(bitmap, dest.left, dest.top, dest.width(), dest.height());
+    }
+
+    /**
+     * Rotate the given bitmap by the given degrees (clockwise, any multiple
+     * of 90; other values are normalized into 0..359 first). A 0 degree
+     * rotation returns the input unchanged. Pixel-exact for every multiple
+     * of 90 (the transform is a permutation, no filtering is involved).
+     * RECYCLING CONTRACT: this method NEVER recycles its input, the caller
+     * owns input AND result recycling; the result may be the SAME instance
+     * as the input, so the caller must identity-check before recycling
+     * both.
+     *
+     * @param bitmap  bitmap to be rotated
+     * @param degrees rotation degrees, clockwise
+     * @return the rotated bitmap, or the input instance when the rotation
+     * changed nothing
+     */
+    public Bitmap rotateBitmap(Bitmap bitmap, int degrees) {
+        if (bitmap == null) {
+            return null;
+        }
+        int normalized = ((degrees % 360) + 360) % 360;
+        if (normalized == 0) {
+            return bitmap;
+        }
+        Matrix matrix = new Matrix();
+        matrix.postRotate(normalized);
+        Bitmap rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.getWidth(),
+                bitmap.getHeight(), matrix, true);
+        // createBitmap hands back the input itself when the transform is
+        // the identity (defensive: never happens for a non-zero rotation)
+        return rotated != bitmap ? rotated : bitmap;
+    }
+
+    /**
+     * Resize the given bitmap into the given target dimension. A downscale
+     * halving-steps with createScaledBitmap while BOTH sides are still
+     * more than twice the target (each step at most halves, the
+     * aliasing-free multi-step downscale the ID photo sheet writer uses)
+     * and then finishes with one filtered createScaledBitmap — for extreme
+     * aspect ratios that final single scale may still shrink one side by
+     * more than 2x, because the halving loop stops as soon as EITHER side
+     * is within the bound. An upscale and every other resize run as a
+     * single filtered createScaledBitmap, and a target equal to the input
+     * dimension returns the input unchanged. The aspect ratio is whatever
+     * the caller computed into the target dimension, the resize never
+     * preserves it on its own.
+     * RECYCLING CONTRACT: this method NEVER recycles its input, the caller
+     * owns input AND result recycling; the result may be the SAME instance
+     * as the input (a target equal to the input dimension returns the
+     * input unchanged), so the caller must identity-check before recycling
+     * both.
+     *
+     * @param bitmap       bitmap to be resized
+     * @param targetWidth  target width in pixels, positive
+     * @param targetHeight target height in pixels, positive
+     * @return the resized bitmap, or the input instance when the target
+     * matches the input dimension
+     */
+    public Bitmap resizeBitmap(Bitmap bitmap, int targetWidth, int targetHeight) {
+        if (bitmap == null || targetWidth <= 0 || targetHeight <= 0
+                || (bitmap.getWidth() == targetWidth
+                && bitmap.getHeight() == targetHeight)) {
+            return bitmap;
+        }
+        Bitmap step = bitmap;
+        boolean ownsStep = false;
+        try {
+            // aliasing-free halving path (IdPhotoSheetWriter technique):
+            // runs only while BOTH sides are still more than twice the
+            // target, so with extreme aspect ratios the final single scale
+            // may still shrink one side by more than 2x (the loop stops as
+            // soon as EITHER side is within the bound)
+            while (step.getWidth() > targetWidth * 2
+                    && step.getHeight() > targetHeight * 2) {
+                Bitmap halved = Bitmap.createScaledBitmap(step,
+                        Math.max(1, step.getWidth() / 2),
+                        Math.max(1, step.getHeight() / 2), true);
+                if (ownsStep) {
+                    step.recycle();
+                }
+                step = halved;
+                ownsStep = true;
+            }
+            return Bitmap.createScaledBitmap(step, targetWidth, targetHeight, true);
+        } finally {
+            if (ownsStep) {
+                step.recycle();
+            }
+        }
+    }
+
+    /**
+     * The canonical image-utilities composition (issue #42): crop, then
+     * rotate, then resize — ALWAYS in this order, and it is the ONLY
+     * composition the editor's preview and save/share paths may use, so
+     * the preview cannot diverge from the saved result.
+     * <ul>
+     * <li>{@code cropRect} null skips the crop; pixel coordinates are
+     * clamped into the source bounds and degenerate rects (width or height
+     * below one pixel) are treated as no crop</li>
+     * <li>{@code rotationDegrees} 0 skips the rotation, any other value is
+     * normalized into 0..359 by {@link #rotateBitmap}</li>
+     * <li>{@code targetWidth}/{@code targetHeight} 0 or less on either
+     * side skips the resize, otherwise {@link #resizeBitmap} scales into
+     * the exact target</li>
+     * </ul>
+     * RECYCLING CONTRACT: the caller's source bitmap is NEVER recycled by
+     * this method — it stays usable after the call and stays the caller's
+     * property (the caller recycles it in its own finally). Only
+     * intermediates THIS method allocated are recycled, guarded by
+     * identity checks so a step that hands back the running bitmap itself
+     * (a full-bounds crop and a same-size resize return the input
+     * instance, and a 0 rotation returns it unchanged) never recycles it
+     * under its holder. The result may be the source instance itself when
+     * every step was skipped or changed nothing — the caller must
+     * identity-check before recycling.
+     *
+     * @param source          source bitmap (EXIF orientation already baked
+     *                        in by the decode), owned by the caller, never
+     *                        recycled here
+     * @param cropRect        crop rect in source pixel coordinates, null
+     *                        for no crop
+     * @param rotationDegrees rotation to apply after the crop, clockwise
+     * @param targetWidth     resize target width after the rotation, 0 or
+     *                        less skips the resize
+     * @param targetHeight    resize target height after the rotation, 0 or
+     *                        less skips the resize
+     * @return the composited bitmap (may be the source instance itself)
+     */
+    public Bitmap applyEdits(Bitmap source, Rect cropRect, int rotationDegrees,
+                             int targetWidth, int targetHeight) {
+        Bitmap current = source;
+        if (cropRect != null) {
+            int left = Math.max(0, cropRect.left);
+            int top = Math.max(0, cropRect.top);
+            int right = Math.min(current.getWidth(), cropRect.right);
+            int bottom = Math.min(current.getHeight(), cropRect.bottom);
+            if (right - left >= 1 && bottom - top >= 1) {
+                Rect clamped = new Rect(left, top, right, bottom);
+                Bitmap cropped = cropBitmap(current, clamped);
+                // recycle only intermediates THIS method allocated: the
+                // running bitmap is the caller's source on the first step
+                // and a step may hand the running bitmap back itself (a
+                // full-bounds crop returns the source instance), the
+                // identity checks keep both from ever being recycled
+                // under their holders
+                if (cropped != current && current != source) {
+                    current.recycle();
+                }
+                current = cropped;
+            }
+        }
+        if (rotationDegrees % 360 != 0) {
+            Bitmap rotated = rotateBitmap(current, rotationDegrees);
+            if (rotated != current && current != source) {
+                current.recycle();
+            }
+            current = rotated;
+        }
+        if (targetWidth > 0 && targetHeight > 0
+                && (current.getWidth() != targetWidth
+                || current.getHeight() != targetHeight)) {
+            Bitmap resized = resizeBitmap(current, targetWidth, targetHeight);
+            if (resized != current && current != source) {
+                current.recycle();
+            }
+            current = resized;
+        }
+        return current;
+    }
+
+    /**
+     * Measure the encoded byte size the given bitmap compresses into with
+     * the given compress format and quality, WITHOUT writing any file: the
+     * bitmap is compressed into an in-memory stream through the same
+     * {@link Bitmap#compress} call the save path uses, so the estimate is
+     * exactly the encoder output size (issue #42 size preview). The
+     * quality is clamped defensively to 0..100 and ignored by the PNG
+     * encoder, the classic {@link Bitmap.CompressFormat#WEBP} constant is
+     * supported on every API level.
+     *
+     * @param bitmap  bitmap to measure
+     * @param format  compress format to measure with
+     * @param quality compress quality 0..100, ignored by the PNG encoder
+     * @return the encoded size in bytes, 0 when the compression failed
+     */
+    public long measureEncodedSize(Bitmap bitmap, Bitmap.CompressFormat format,
+                                   int quality) {
+        int clampedQuality = Math.max(0, Math.min(100, quality));
+        ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+        try {
+            boolean compressed = bitmap.compress(format, clampedQuality, outputStream);
+            return compressed ? outputStream.size() : 0L;
+        } catch (Exception | OutOfMemoryError e) {
+            mLogger.get().e(TAG, "Failed to measure the encoded size: "
+                    + e.getMessage(), e);
+            return 0L;
+        }
     }
 
     /**

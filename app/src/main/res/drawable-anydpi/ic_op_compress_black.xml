@@ -1,0 +1,44 @@
+<!--
+    Image utilities op icon: compress (two arrows pointing inward at the
+    center line, the Material "compress" glyph), 24dp white-path vector in
+    the home-menu icon style (see ic_image_utilities_black) with NO baked
+    tint — the editor's op tile colors the icon per selection state.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="960"
+    android:viewportHeight="960">
+  <!-- center line -->
+  <path
+      android:strokeColor="@android:color/white"
+      android:strokeWidth="56"
+      android:strokeLineCap="round"
+      android:pathData="M240,480 H720"/>
+  <!-- top arrow pointing down at the center line -->
+  <path
+      android:strokeColor="@android:color/white"
+      android:strokeWidth="56"
+      android:strokeLineCap="round"
+      android:strokeLineJoin="round"
+      android:pathData="M480,140 V330"/>
+  <path
+      android:strokeColor="@android:color/white"
+      android:strokeWidth="56"
+      android:strokeLineCap="round"
+      android:strokeLineJoin="round"
+      android:pathData="M380,230 L480,330 L580,230"/>
+  <!-- bottom arrow pointing up at the center line -->
+  <path
+      android:strokeColor="@android:color/white"
+      android:strokeWidth="56"
+      android:strokeLineCap="round"
+      android:strokeLineJoin="round"
+      android:pathData="M480,820 V630"/>
+  <path
+      android:strokeColor="@android:color/white"
+      android:strokeWidth="56"
+      android:strokeLineCap="round"
+      android:strokeLineJoin="round"
+      android:pathData="M380,730 L480,630 L580,730"/>
+</vector>

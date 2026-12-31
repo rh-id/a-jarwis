@@ -98,6 +98,8 @@ public class HomePage extends StatefulView<Activity> implements RequireComponent
         backgroundRemovalButton.setOnClickListener(this);
         Button metadataCleanerButton = rootLayout.findViewById(R.id.button_metadata_cleaner);
         metadataCleanerButton.setOnClickListener(this);
+        Button imageUtilitiesButton = rootLayout.findViewById(R.id.button_image_utilities);
+        imageUtilitiesButton.setOnClickListener(this);
         ViewGroup containerAppBar = rootLayout.findViewById(R.id.container_app_bar);
         containerAppBar.addView(mAppBarSV.buildView(activity, container));
         return rootLayout;
@@ -165,6 +167,8 @@ public class HomePage extends StatefulView<Activity> implements RequireComponent
             mWorkflow.startBackgroundRemoval();
         } else if (id == R.id.button_metadata_cleaner) {
             mWorkflow.startMetadataCleaner();
+        } else if (id == R.id.button_image_utilities) {
+            mWorkflow.startImageUtilities();
         }
     }
 

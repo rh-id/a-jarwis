@@ -296,6 +296,21 @@ public class ZoomPanController {
     }
 
     /**
+     * @return true when the fit matrix is computed for the image view's
+     * CURRENT layout (no pending first-fit or layout refit), a caller that
+     * derives its own geometry from
+     * {@link android.widget.ImageView#getImageMatrix()} (e.g. an overlay
+     * mapping normalized image space through the display matrix) can
+     * trust that matrix only while this holds
+     */
+    public boolean isFitCurrent() {
+        AppCompatImageView imageView = mImageView;
+        return imageView != null && mFittedWidth > 0
+                && imageView.getWidth() == mFittedWidth
+                && imageView.getHeight() == mFittedHeight;
+    }
+
+    /**
      * @return true when the working display is zoomed beyond the fit
      */
     public boolean isZoomed() {

@@ -85,6 +85,11 @@ class HomeWorkflow implements Serializable {
     // the optional ACCESS_MEDIA_LOCATION request of the metadata cleaner,
     // a runtime permission code so it never collides with the pick codes
     private static final int REQUEST_CODE_MEDIA_LOCATION = 16;
+    // the image utilities multi-image pick. CRITICAL: 16 is taken by
+    // REQUEST_CODE_MEDIA_LOCATION above — a 16 pick code would be hijacked
+    // into the metadata cleaner flow on API <= 28 (the permission-result
+    // switch shares the code space)
+    private static final int REQUEST_CODE_IMAGE_UTILITIES = 17;
 
     private transient INavigator mNavigator;
     private transient ProviderValue<FaceEngine> mFaceEngine;
@@ -199,6 +204,18 @@ class HomeWorkflow implements Serializable {
     public void startMetadataCleaner() {
         requestWriteExternalStoragePermission(this::requestMediaLocationPermissionIfSupported,
                 REQUEST_CODE_IMAGE_METADATA_CLEANER);
+    }
+
+    /**
+     * Start the image utilities flow (issue #42): the everyday compress /
+     * resize / convert / crop / rotate editor. NO model gate (the pure
+     * android.graphics pipeline, the photo-filter precedent), the pick
+     * allows MULTIPLE images and feeds the dedicated utilities editor.
+     */
+    public void startImageUtilities() {
+        requestWriteExternalStoragePermission(() ->
+                pickImage(REQUEST_CODE_IMAGE_UTILITIES, true),
+                REQUEST_CODE_IMAGE_UTILITIES);
     }
 
     /**
@@ -622,6 +639,11 @@ class HomeWorkflow implements Serializable {
             case BACKGROUND_REMOVAL:
                 startIfSubjectModelAvailable(() -> pushBackgroundRemovalEditor(uris));
                 break;
+            case UTILITIES:
+                // no model gate, the compress/resize/convert/crop/rotate
+                // pipeline runs on the in-box android.graphics encoders
+                pushImageUtilitiesEditor(uris);
+                break;
         }
     }
 
@@ -686,6 +708,8 @@ class HomeWorkflow implements Serializable {
             startPhotoFilter();
         } else if (requestCode == REQUEST_CODE_IMAGE_METADATA_CLEANER) {
             startMetadataCleaner();
+        } else if (requestCode == REQUEST_CODE_IMAGE_UTILITIES) {
+            startImageUtilities();
         }
     }
 
@@ -717,6 +741,8 @@ class HomeWorkflow implements Serializable {
             pushBackgroundRemovalEditor(collectPickedUris(data));
         } else if (requestCode == REQUEST_CODE_IMAGE_METADATA_CLEANER) {
             pushMetadataCleaner(collectPickedUris(data));
+        } else if (requestCode == REQUEST_CODE_IMAGE_UTILITIES) {
+            pushImageUtilitiesEditor(collectPickedUris(data));
         }
     }
 
@@ -883,6 +909,22 @@ class HomeWorkflow implements Serializable {
         ArrayList<String> uris = new ArrayList<>();
         uris.add(pickedUris.get(0).toString());
         mNavigator.push(Routes.BACKGROUND_REMOVAL_EDITOR_PAGE, new UriList(uris));
+    }
+
+    /**
+     * Push the image utilities editor page (issue #42) for the given
+     * images, the compress/resize/convert/crop/rotate ops work on the
+     * whole batch
+     */
+    private void pushImageUtilitiesEditor(List<Uri> pickedUris) {
+        if (pickedUris.isEmpty()) {
+            return;
+        }
+        ArrayList<String> uris = new ArrayList<>();
+        for (Uri uri : pickedUris) {
+            uris.add(uri.toString());
+        }
+        mNavigator.push(Routes.IMAGE_UTILITIES_PAGE, new UriList(uris));
     }
 
     /**

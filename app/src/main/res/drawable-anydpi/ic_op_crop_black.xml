@@ -1,0 +1,31 @@
+<!--
+    Image utilities op icon: crop (the Material crop glyph: two ruler lines
+    with the hooked cutting edge between them), 24dp white-path vector in
+    the home-menu icon style (see ic_image_utilities_black) with NO baked
+    tint — the editor's op tile colors the icon per selection state.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="960"
+    android:viewportHeight="960">
+  <!-- vertical ruler line -->
+  <path
+      android:strokeColor="@android:color/white"
+      android:strokeWidth="56"
+      android:strokeLineCap="round"
+      android:pathData="M280,120 V720"/>
+  <!-- horizontal ruler line -->
+  <path
+      android:strokeColor="@android:color/white"
+      android:strokeWidth="56"
+      android:strokeLineCap="round"
+      android:pathData="M240,680 H840"/>
+  <!-- hooked cutting edge -->
+  <path
+      android:strokeColor="@android:color/white"
+      android:strokeWidth="56"
+      android:strokeLineCap="round"
+      android:strokeLineJoin="round"
+      android:pathData="M280,360 H560 Q640,360 640,440 V760"/>
+</vector>

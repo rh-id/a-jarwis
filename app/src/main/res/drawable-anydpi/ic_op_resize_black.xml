@@ -1,0 +1,32 @@
+<!--
+    Image utilities op icon: resize (the Material "open_in_full" diagonal
+    double-headed arrow), 24dp white-path vector in the home-menu icon
+    style (see ic_image_utilities_black) with NO baked tint — the editor's
+    op tile colors the icon per selection state.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="960"
+    android:viewportHeight="960">
+  <!-- diagonal shaft, bottom left to top right -->
+  <path
+      android:strokeColor="@android:color/white"
+      android:strokeWidth="56"
+      android:strokeLineCap="round"
+      android:pathData="M300,660 L660,300"/>
+  <!-- arrowhead at the top right -->
+  <path
+      android:strokeColor="@android:color/white"
+      android:strokeWidth="56"
+      android:strokeLineCap="round"
+      android:strokeLineJoin="round"
+      android:pathData="M540,300 H660 V420"/>
+  <!-- arrowhead at the bottom left -->
+  <path
+      android:strokeColor="@android:color/white"
+      android:strokeWidth="56"
+      android:strokeLineCap="round"
+      android:strokeLineJoin="round"
+      android:pathData="M420,660 H300 V540"/>
+</vector>

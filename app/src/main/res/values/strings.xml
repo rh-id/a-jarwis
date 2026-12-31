@@ -222,4 +222,35 @@
     <string name="action_save_cleaned_copy">Save cleaned copy</string>
     <string name="action_share_cleaned_copy">Share cleaned copy</string>
     <string name="msg_metadata_cleaner_limits">Limitations: an embedded EXIF thumbnail may survive the cleanup (the metadata library offers no way to erase it), and non-EXIF blocks are not rewritten — multi-picture (MPF), IPTC and Content Credentials (C2PA) segments, plus the hidden video of motion photos (Pixel/Samsung), stay in a lossless copy. Saving through any Jarwis editor re-encodes the photo and removes those too.</string>
+    <string name="title_image_utilities">Image Utilities</string>
+    <string name="utilities_op_compress">Compress</string>
+    <string name="utilities_op_resize">Resize</string>
+    <string name="utilities_op_convert">Convert</string>
+    <string name="utilities_op_crop">Crop</string>
+    <string name="utilities_op_rotate">Rotate</string>
+    <string name="utilities_quality">Quality</string>
+    <string name="utilities_format_auto">Auto</string>
+    <string name="utilities_format_jpeg">JPEG</string>
+    <string name="utilities_format_png">PNG</string>
+    <string name="utilities_format_webp">WebP (lossy)</string>
+    <string name="utilities_format_label">Format: %s</string>
+    <string name="utilities_width">Width</string>
+    <string name="utilities_height">Height</string>
+    <string name="utilities_percent">Percent</string>
+    <string name="utilities_resize_value">Value</string>
+    <string name="utilities_apply">Apply</string>
+    <!-- the "value between N and M" message is a RANGE, not a count, no
+         plural forms apply (the plural-neutral title_share_target_chooser
+         precedent) -->
+    <string name="utilities_resize_invalid" tools:ignore="PluralsCandidate">Enter a value between %1$d and %2$d</string>
+    <string name="utilities_aspect_free">Free</string>
+    <string name="utilities_aspect_1_1">1:1</string>
+    <string name="utilities_aspect_original">Original</string>
+    <string name="utilities_rotate_left">Rotate 90° left</string>
+    <string name="utilities_rotate_right">Rotate 90° right</string>
+    <string name="utilities_estimated_size">≈ %s</string>
+    <string name="utilities_oversize_warning">Source is larger than 4096 px</string>
+    <string name="utilities_result_capped">Result capped at 4096 px</string>
+    <string name="utilities_result_dims">Result: %1$d × %2$d px</string>
+    <string name="msg_discard_utilities_changes">Your edits have not been saved. Discard the changes?</string>
 </resources>

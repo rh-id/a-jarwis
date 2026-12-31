@@ -5,6 +5,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
@@ -14,6 +15,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Build;
 import android.os.ParcelFileDescriptor;
@@ -975,6 +977,295 @@ public class ImageHelperTest {
             System.out.println("IMAGE_HELPER_METADATA_TEST: insertImageFileSavesIntoJarwisAlbum ok");
         } finally {
             fixtureFile.delete();
+        }
+    }
+
+    /**
+     * Covers GitHub issue #42, rotateBitmap: a 0 degree rotation is a
+     * passthrough (the INPUT instance itself, never a copy), a 90/270
+     * rotation swaps the dimensions and moves a colored corner pixel to the
+     * exact rotated position (a multiple of 90 is a pixel-exact
+     * permutation, no filtering is involved), and a 180 rotation preserves
+     * the dimensions and inverts the corner pixel. The source is a
+     * non-square bitmap so a dimension swap cannot pass unnoticed. The
+     * RECYCLING CONTRACT is pinned too: rotateBitmap NEVER recycles its
+     * input (the source stays usable across every call here and is
+     * recycled by the TEST exactly once at the end, doubling as the 0
+     * degree result).
+     */
+    @Test
+    public void rotateBitmapPassthroughDimsAndCornerPixels() {
+        int width = 4;
+        int height = 2;
+        Bitmap source = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+        source.eraseColor(Color.WHITE);
+        source.setPixel(0, 0, Color.RED);
+        Bitmap zero = null;
+        Bitmap rotated90 = null;
+        Bitmap rotated180 = null;
+        Bitmap rotated270 = null;
+        Bitmap rotatedMinus90 = null;
+        try {
+            zero = mImageHelper.rotateBitmap(source, 0);
+            assertSame("a 0 degree rotation must return the input unchanged",
+                    source, zero);
+            assertEquals(width, zero.getWidth());
+            assertEquals(height, zero.getHeight());
+            assertFalse("rotateBitmap must NEVER recycle its input",
+                    source.isRecycled());
+            rotated90 = mImageHelper.rotateBitmap(source, 90);
+            assertEquals("a 90 degree rotation must swap the dimensions",
+                    height, rotated90.getWidth());
+            assertEquals(width, rotated90.getHeight());
+            // clockwise 90: (x, y) -> (H - 1 - y, x), so (0, 0) -> (1, 0)
+            assertEquals("the top left corner pixel must land at (1, 0) "
+                    + "after a 90 degree rotation", Color.RED,
+                    rotated90.getPixel(1, 0));
+            assertFalse("rotateBitmap must NEVER recycle its input",
+                    source.isRecycled());
+            rotated180 = mImageHelper.rotateBitmap(source, 180);
+            assertEquals("a 180 degree rotation must preserve the dimensions",
+                    width, rotated180.getWidth());
+            assertEquals(height, rotated180.getHeight());
+            // clockwise 180: (x, y) -> (W - 1 - x, H - 1 - y), so (0, 0) -> (3, 1)
+            assertEquals("the top left corner pixel must land at (3, 1) "
+                    + "after a 180 degree rotation", Color.RED,
+                    rotated180.getPixel(3, 1));
+            rotated270 = mImageHelper.rotateBitmap(source, 270);
+            assertEquals("a 270 degree rotation must swap the dimensions",
+                    height, rotated270.getWidth());
+            assertEquals(width, rotated270.getHeight());
+            // clockwise 270: (x, y) -> (y, W - 1 - x), so (0, 0) -> (0, 3)
+            assertEquals("the top left corner pixel must land at (0, 3) "
+                    + "after a 270 degree rotation", Color.RED,
+                    rotated270.getPixel(0, 3));
+            // a negative rotation normalizes into 0..359 (270 = -90 CCW)
+            rotatedMinus90 = mImageHelper.rotateBitmap(source, -90);
+            assertEquals("a -90 degree rotation must behave as 270",
+                    height, rotatedMinus90.getWidth());
+            assertEquals(Color.RED, rotatedMinus90.getPixel(0, 3));
+            assertFalse("rotateBitmap must NEVER recycle its input",
+                    source.isRecycled());
+            System.out.println("IMAGE_HELPER_TEST: rotateBitmapPassthroughDimsAndCornerPixels ok");
+        } finally {
+            if (rotated90 != null) {
+                rotated90.recycle();
+            }
+            if (rotated180 != null) {
+                rotated180.recycle();
+            }
+            if (rotated270 != null) {
+                rotated270.recycle();
+            }
+            if (rotatedMinus90 != null) {
+                rotatedMinus90.recycle();
+            }
+            // the 0 degree result IS the source: recycled here exactly once
+            source.recycle();
+        }
+    }
+
+    /**
+     * Covers GitHub issue #42, resizeBitmap: a downscale reaches the exact
+     * target dimensions (through the halving steps when both sides are
+     * more than twice the target, e.g. 1000x500 to 100x50 crosses several
+     * halvings without error), an upscale reaches the exact target too, a
+     * same-size request returns the INPUT instance unchanged, and a solid
+     * color survives every path (the interior pixel stays the exact color,
+     * a uniform color is a fixed point of the filtered scaling)
+     */
+    @Test
+    public void resizeBitmapExactDimsHalvingAndUpscale() {
+        Bitmap bigSource = Bitmap.createBitmap(1000, 500, Bitmap.Config.ARGB_8888);
+        bigSource.eraseColor(Color.BLUE);
+        Bitmap downscaled = null;
+        Bitmap upscaled = null;
+        Bitmap sameSize = null;
+        Bitmap squareDownscaled = null;
+        try {
+            downscaled = mImageHelper.resizeBitmap(bigSource, 100, 50);
+            assertNotNull(downscaled);
+            assertEquals("the downscale must reach the exact target width",
+                    100, downscaled.getWidth());
+            assertEquals("the downscale must reach the exact target height",
+                    50, downscaled.getHeight());
+            assertEquals("a solid color must survive the halving downscale",
+                    Color.BLUE, downscaled.getPixel(50, 25));
+            assertFalse("resizeBitmap must NEVER recycle its input",
+                    bigSource.isRecycled());
+            upscaled = mImageHelper.resizeBitmap(downscaled, 400, 200);
+            assertEquals("the upscale must reach the exact target width",
+                    400, upscaled.getWidth());
+            assertEquals("the upscale must reach the exact target height",
+                    200, upscaled.getHeight());
+            assertEquals(Color.BLUE, upscaled.getPixel(200, 100));
+            sameSize = mImageHelper.resizeBitmap(downscaled, 100, 50);
+            assertSame("a same-size request must return the input unchanged",
+                    downscaled, sameSize);
+            squareDownscaled = mImageHelper.resizeBitmap(bigSource, 100, 100);
+            assertEquals(100, squareDownscaled.getWidth());
+            assertEquals(100, squareDownscaled.getHeight());
+            System.out.println("IMAGE_HELPER_TEST: resizeBitmapExactDimsHalvingAndUpscale ok");
+        } finally {
+            bigSource.recycle();
+            if (downscaled != null) {
+                downscaled.recycle();
+            }
+            if (upscaled != null) {
+                upscaled.recycle();
+            }
+            // the sameSize result IS the downscaled instance, recycled above
+            if (squareDownscaled != null) {
+                squareDownscaled.recycle();
+            }
+        }
+    }
+
+    /**
+     * Covers GitHub issue #42, applyEdits — THE canonical composition:
+     * crop THEN rotate THEN resize, always in this order. The order proof
+     * uses an asymmetric pattern whose crop-then-rotate result differs
+     * from the rotated-then-cropped one in BOTH dimensions and pixel
+     * placement (a red pixel that only survives when the crop ran first),
+     * so a reordered implementation cannot pass. The skip paths (null
+     * crop, 0 rotation, 0/0 resize) must return the source unchanged, the
+     * combined full path must reach the exact final dimension, and the
+     * RECYCLING CONTRACT is pinned: applyEdits NEVER recycles the
+     * caller's source (the source stays usable — pixel-readable — across
+     * every call here and every applyEdits input may still be recycled by
+     * the test afterwards).
+     */
+    @Test
+    public void applyEditsCompositionOrderAndSkipPaths() {
+        Bitmap source = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888);
+        source.eraseColor(Color.WHITE);
+        source.setPixel(0, 0, Color.RED);
+        source.setPixel(1, 3, Color.GREEN);
+        Bitmap croppedRotated = null;
+        Bitmap identity = null;
+        Bitmap croppedOnly = null;
+        Bitmap rotatedOnly = null;
+        Bitmap combined = null;
+        try {
+            // crop the LEFT half (2x4), then rotate 90: dims 4x2, the red
+            // pixel at (0, 0) lands at (3, 0) and the green pixel at (1, 3)
+            // lands at (0, 1). A wrong rotate-first order would produce a
+            // 2x4 result and LOSE the red pixel (it moves outside the left
+            // half crop), so both the dims and the pixel prove the order
+            croppedRotated = mImageHelper.applyEdits(source,
+                    new Rect(0, 0, 2, 4), 90, 0, 0);
+            assertEquals("crop-then-rotate must yield a 4x2 result",
+                    4, croppedRotated.getWidth());
+            assertEquals(2, croppedRotated.getHeight());
+            assertEquals("the red pixel must survive (the crop ran FIRST)",
+                    Color.RED, croppedRotated.getPixel(3, 0));
+            assertEquals(Color.GREEN, croppedRotated.getPixel(0, 1));
+            assertEquals("the untouched corner must stay white",
+                    Color.WHITE, croppedRotated.getPixel(0, 0));
+            assertFalse("applyEdits must NEVER recycle the caller's source",
+                    source.isRecycled());
+            identity = mImageHelper.applyEdits(source, null, 0, 0, 0);
+            assertSame("every step skipped must return the source instance",
+                    source, identity);
+            assertFalse("applyEdits must NEVER recycle the caller's source",
+                    source.isRecycled());
+            croppedOnly = mImageHelper.applyEdits(source,
+                    new Rect(0, 0, 2, 4), 0, 0, 0);
+            assertEquals("the crop skip path (0 rotation) must crop only",
+                    2, croppedOnly.getWidth());
+            assertEquals(4, croppedOnly.getHeight());
+            assertEquals(Color.RED, croppedOnly.getPixel(0, 0));
+            assertFalse("applyEdits must NEVER recycle the caller's source",
+                    source.isRecycled());
+            rotatedOnly = mImageHelper.applyEdits(source, null, 270, 0, 0);
+            assertEquals("the crop skip path (null rect) must rotate only",
+                    4, rotatedOnly.getWidth());
+            assertEquals(4, rotatedOnly.getHeight());
+            // clockwise 270: (x, y) -> (y, W - 1 - x), so (0, 0) -> (0, 3)
+            assertEquals(Color.RED, rotatedOnly.getPixel(0, 3));
+            assertFalse("applyEdits must NEVER recycle the caller's source",
+                    source.isRecycled());
+            // combined full path: top half red over blue, crop the top
+            // half, rotate 90 (2x4), resize into 4x8 (upscale) — the exact
+            // final dimension proves the resize ran after the rotation
+            Bitmap pattern = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888);
+            try {
+                pattern.eraseColor(Color.BLUE);
+                Canvas canvas = new Canvas(pattern);
+                Paint paint = new Paint();
+                paint.setColor(Color.RED);
+                canvas.drawRect(0, 0, 4, 2, paint);
+                combined = mImageHelper.applyEdits(pattern,
+                        new Rect(0, 0, 4, 2), 90, 4, 8);
+                assertEquals("the combined path must reach the exact "
+                        + "resized width", 4, combined.getWidth());
+                assertEquals("the combined path must reach the exact "
+                        + "resized height", 8, combined.getHeight());
+                assertEquals("the cropped red half must fill the result",
+                        Color.RED, combined.getPixel(2, 4));
+            } finally {
+                pattern.recycle();
+            }
+            System.out.println("IMAGE_HELPER_TEST: applyEditsCompositionOrderAndSkipPaths ok");
+        } finally {
+            if (croppedRotated != null) {
+                croppedRotated.recycle();
+            }
+            // the identity result IS the source, recycled below exactly once
+            if (croppedOnly != null) {
+                croppedOnly.recycle();
+            }
+            if (rotatedOnly != null) {
+                rotatedOnly.recycle();
+            }
+            if (combined != null) {
+                combined.recycle();
+            }
+            source.recycle();
+        }
+    }
+
+    /**
+     * Covers GitHub issue #42, measureEncodedSize: the in-memory encode
+     * returns a positive byte count for JPEG, PNG and the classic WEBP
+     * constant, a lower JPEG quality encodes to no more bytes than a
+     * higher one, and the PNG encoder IGNORES the quality (a lossless
+     * format encodes byte-identical output at quality 10 and 90). The
+     * pattern is a smooth multi-channel gradient so the JPEG quality
+     * difference cannot collapse to equal sizes.
+     */
+    @Test
+    public void measureEncodedSizeFormatsAndQuality() {
+        Bitmap gradient = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888);
+        try {
+            for (int y = 0; y < gradient.getHeight(); y++) {
+                for (int x = 0; x < gradient.getWidth(); x++) {
+                    gradient.setPixel(x, y, Color.rgb(x * 4, y * 4, (x + y) * 2));
+                }
+            }
+            long jpegLow = mImageHelper.measureEncodedSize(gradient,
+                    Bitmap.CompressFormat.JPEG, 10);
+            long jpegHigh = mImageHelper.measureEncodedSize(gradient,
+                    Bitmap.CompressFormat.JPEG, 90);
+            long pngLow = mImageHelper.measureEncodedSize(gradient,
+                    Bitmap.CompressFormat.PNG, 10);
+            long pngHigh = mImageHelper.measureEncodedSize(gradient,
+                    Bitmap.CompressFormat.PNG, 90);
+            long webp = mImageHelper.measureEncodedSize(gradient,
+                    Bitmap.CompressFormat.WEBP, 80);
+            assertTrue("the JPEG measurement must be positive", jpegLow > 0);
+            assertTrue("the PNG measurement must be positive", pngLow > 0);
+            assertTrue("the classic WEBP measurement must be positive on "
+                    + "every API level", webp > 0);
+            assertTrue("JPEG quality 10 must encode to no more bytes than "
+                    + "quality 90", jpegLow <= jpegHigh);
+            assertEquals("the PNG encoder must ignore the quality (lossless)",
+                    pngLow, pngHigh);
+            System.out.println("IMAGE_HELPER_TEST: measureEncodedSizeFormatsAndQuality ok"
+                    + " jpegLow=" + jpegLow + " jpegHigh=" + jpegHigh
+                    + " png=" + pngLow + " webp=" + webp);
+        } finally {
+            gradient.recycle();
         }
     }
 

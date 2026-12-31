@@ -33,6 +33,7 @@ import m.co.rh.id.a_jarwis.app.ui.page.editor.PortraitEditorPage;
 import m.co.rh.id.a_jarwis.app.ui.page.editor.QRCensorEditorPage;
 import m.co.rh.id.a_jarwis.app.ui.page.editor.RedactEditorPage;
 import m.co.rh.id.a_jarwis.app.ui.page.editor.StyleEditorPage;
+import m.co.rh.id.a_jarwis.app.ui.page.editor.UtilitiesEditorPage;
 import m.co.rh.id.a_jarwis.base.constants.Routes;
 import m.co.rh.id.a_jarwis.settings.ui.page.SettingsPage;
 import m.co.rh.id.a_jarwis.settings.ui.page.StoragePage;
@@ -85,6 +86,7 @@ public class NavigatorProvider implements ProviderDisposable {
         navMap.put(Routes.PHOTO_FILTER_PAGE, (args, activity) -> new PhotoFilterEditorPage());
         navMap.put(Routes.AI_DETECT_PAGE, (args, activity) -> new AIDetectPage());
         navMap.put(Routes.METADATA_CLEANER_PAGE, (args, activity) -> new MetadataCleanerPage());
+        navMap.put(Routes.IMAGE_UTILITIES_PAGE, (args, activity) -> new UtilitiesEditorPage());
         navMap.put(Routes.MODEL_DOWNLOAD_PAGE, (args, activity) -> new ModelDownloadDialog());
         navMap.put(Routes.SHARE_CHOOSER_PAGE, (args, activity) -> new ShareTargetChooserDialog());
         navMap.put(Routes.SETTINGS_PAGE, (args, activity) -> new SettingsPage());

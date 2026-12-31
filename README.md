@@ -177,6 +177,33 @@ This is AI utility app for Android device, it basically uses AI model directly o
         re-running the model</li>
 </ul>
 
+### Image Utilities
+<ul>
+    <li>A standalone home feature with its own tile and a dedicated multi-image editor for
+        the everyday fixes: compress, resize, convert, crop and rotate/straighten — no AI
+        model download, everything runs on the in-box Android graphics encoders, fully
+        offline</li>
+    <li>Compress dials the encoder quality (seeded from the save-quality setting), Convert
+        switches the output format between JPEG, PNG and WebP (lossy), an Auto format keeps
+        each image's own format (JPEG and PNG stay themselves, everything else saves as
+        JPEG)</li>
+    <li>Resize takes a target width, height or percent; the other side derives from the
+        image's ratio so nothing is distorted, and large downscales run through aliasing-free
+        halving steps</li>
+    <li>Crop is a freeform overlay with corner/edge handles, drag-to-move, aspect chips
+        (Free / 1:1 / Original) and an apply-to-all; rotate turns in 90-degree steps with an
+        optional apply-to-all — every op works on one image or the whole picked batch at
+        once, with per-image undo/redo (bulk ops revert together)</li>
+    <li>A size preview estimates the encoded file size and result dimension of every image
+        BEFORE saving, updating live as the parameters change; sources larger than 4096 px
+        are flagged and memory-capped decodes are reported as "result capped"</li>
+    <li>Every op composes through one shared crop-then-rotate-then-resize pipeline so the
+        preview always matches the saved result, saves go through the common gallery path
+        with the correct file extension, and any re-encode strips the photo's metadata
+        (EXIF) — privacy-positive by construction, and the save summary
+        leaves the editor open so the batch can be tweaked and re-saved</li>
+</ul>
+
 ### Settings & Theming
 <ul>
     <li>Light / dark / follow-system theme, plus Material You dynamic colors (toggle, on by

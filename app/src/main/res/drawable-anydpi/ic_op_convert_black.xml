@@ -1,0 +1,36 @@
+<!--
+    Image utilities op icon: convert (the Material "swap_horiz" pair of
+    opposed arrows), 24dp white-path vector in the home-menu icon style
+    (see ic_image_utilities_black) with NO baked tint — the editor's op
+    tile colors the icon per selection state.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="960"
+    android:viewportHeight="960">
+  <!-- top arrow pointing right -->
+  <path
+      android:strokeColor="@android:color/white"
+      android:strokeWidth="56"
+      android:strokeLineCap="round"
+      android:pathData="M180,320 H700"/>
+  <path
+      android:strokeColor="@android:color/white"
+      android:strokeWidth="56"
+      android:strokeLineCap="round"
+      android:strokeLineJoin="round"
+      android:pathData="M620,220 L720,320 L620,420"/>
+  <!-- bottom arrow pointing left -->
+  <path
+      android:strokeColor="@android:color/white"
+      android:strokeWidth="56"
+      android:strokeLineCap="round"
+      android:pathData="M780,640 H260"/>
+  <path
+      android:strokeColor="@android:color/white"
+      android:strokeWidth="56"
+      android:strokeLineCap="round"
+      android:strokeLineJoin="round"
+      android:pathData="M340,540 L240,640 L340,740"/>
+</vector>

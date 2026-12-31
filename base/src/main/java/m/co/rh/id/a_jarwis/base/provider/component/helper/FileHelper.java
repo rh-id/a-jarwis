@@ -229,6 +229,48 @@ public class FileHelper {
         }
     }
 
+    /**
+     * Find the NEWEST temp file whose name starts with the given prefix
+     * (any uuid directory under the temp root), a raw lookup for a session
+     * that needs to re-adopt its own earlier copy (e.g. a restored editor
+     * whose restored snapshot still points at the ephemeral source uri
+     * while the copy made from it still sits on disk). Best effort, any
+     * failure returns null.
+     *
+     * @param fileNamePrefix file name prefix to match (the caller includes
+     *                       the "." before the extension when the extension
+     *                       must not be part of the match)
+     * @return the newest matching file, or null when none exists
+     */
+    public File findTempFile(String fileNamePrefix) {
+        try {
+            File[] parentDirs = mTempFileRoot.listFiles();
+            if (parentDirs == null) {
+                return null;
+            }
+            File newest = null;
+            for (File parentDir : parentDirs) {
+                File[] files = parentDir.listFiles();
+                if (files == null) {
+                    continue;
+                }
+                for (File file : files) {
+                    if (!file.getName().startsWith(fileNamePrefix)) {
+                        continue;
+                    }
+                    if (newest == null || file.lastModified() > newest.lastModified()) {
+                        newest = file;
+                    }
+                }
+            }
+            return newest;
+        } catch (Exception | OutOfMemoryError e) {
+            mLogger.get().e(TAG, "Failed to find a temp file with prefix: "
+                    + fileNamePrefix, e);
+            return null;
+        }
+    }
+
     public void clearLogFile() {
         if (mLogFile.exists()) {
             mLogFile.delete();
