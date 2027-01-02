@@ -15,6 +15,7 @@
     <string name="model_name_swin2sr_upscale">Ingrandimento foto (Swin2SR)</string>
     <string name="model_name_depth_estimation">Stima della profondità (Depth Anything V2)</string>
     <string name="model_name_subject_seg">Rimozione sfondo soggetto (ISNet)</string>
+    <string name="model_name_sketch">Rilevamento dei bordi (DexiNed)</string>
     <string name="feature_label_remove_background">Rimuovi sfondo</string>
     <string name="feature_label_lens_blur">Sfocatura lente</string>
     <string name="feature_label_magic_eraser">Gomma magica</string>
@@ -24,4 +25,5 @@
     <string name="feature_label_portrait_mode">Modalità ritratto</string>
     <string name="feature_label_blur_face">Sfoca il viso</string>
     <string name="feature_label_neural_style">Trasferimento di stile neurale</string>
+    <string name="feature_label_sketch">Schizzo neurale</string>
 </resources>

@@ -107,6 +107,7 @@ public class ModelStorageManager {
         featureLabels.put("nst-rain-princess", R.string.feature_label_neural_style);
         featureLabels.put("nst-udnie", R.string.feature_label_neural_style);
         featureLabels.put("nst-pointilism", R.string.feature_label_neural_style);
+        featureLabels.put("sketch-edge-detection", R.string.feature_label_sketch);
         return featureLabels;
     }
 

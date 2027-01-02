@@ -15,6 +15,7 @@
     <string name="model_name_swin2sr_upscale">Fotosuurendus (Swin2SR)</string>
     <string name="model_name_depth_estimation">Sügavuse hindamine (Depth Anything V2)</string>
     <string name="model_name_subject_seg">Motiivi tausta eemaldamine (ISNet)</string>
+    <string name="model_name_sketch">Servade tuvastamine (DexiNed)</string>
     <string name="feature_label_remove_background">Eemalda taust</string>
     <string name="feature_label_lens_blur">Läätse hägu</string>
     <string name="feature_label_magic_eraser">Võlukustutaja</string>
@@ -24,4 +25,5 @@
     <string name="feature_label_portrait_mode">Portreerežiim</string>
     <string name="feature_label_blur_face">Näo hägustamine</string>
     <string name="feature_label_neural_style">Tehisintellekti stiiliefekt</string>
+    <string name="feature_label_sketch">Tehisintellekti visand</string>
 </resources>

@@ -17,23 +17,43 @@ import m.co.rh.id.alogger.ILogger;
  * preprocessing, inference and postprocessing on top of the inherited
  * {@link #mModelNet}.
  * <p>
- * The constructor loads the ONNX model through {@link Dnn#readNetFromONNX}
- * with the shared guard (GitHub issue #41: five of the nine loaders used
- * the bare unguarded load): {@code readNetFromONNX} does not reliably throw
- * on an unparseable graph — an EMPTY net is its silent failure form — so a
- * failed load must surface as the documented {@link IllegalStateException}
- * contract at construction ("Failed to load &lt;model filename&gt; with the
- * default DNN engine") instead of a silent empty net that would fail at the
- * first forward(). The log tag of the failure is the concrete subclass's
- * simple name ({@code getClass().getSimpleName()}, which is exactly what
- * each processor's own TAG constant holds, so the log text is unchanged)
- * and the message names the model FILENAME ({@link #mTag}).
+ * The constructors load (or defer the load of) the ONNX model through
+ * {@link Dnn#readNetFromONNX} with the shared guard (GitHub issue #41: five
+ * of the nine loaders used the bare unguarded load): {@code
+ * readNetFromONNX} does not reliably throw on an unparseable graph — an
+ * EMPTY net is its silent failure form — so a failed load must surface as
+ * the documented {@link IllegalStateException} contract ("Failed to load
+ * &lt;model filename&gt; with the default DNN engine") instead of a silent
+ * empty net that would fail at the first forward(). The log tag of the
+ * failure is the concrete subclass's simple name ({@code
+ * getClass().getSimpleName()}, which is exactly what each processor's own
+ * TAG constant holds, so the log text is unchanged) and the message names
+ * the model FILENAME ({@link #mTag}).
  */
 abstract class NetProcessor {
     protected final ILogger mLogger;
     protected Net mModelNet;
+    /**
+     * The model filename tag (the failure-log identity)
+     */
     protected final String mTag;
 
+    /**
+     * Parsing constructor: loads the ONNX model eagerly inside the
+     * constructor with the shared empty-net guard. CONSTRUCTOR-PARSE
+     * PRECAUTION (opencv/opencv#32197): on the Android AAR builds an
+     * in-constructor parse is BROKEN for certain quantized graphs — the
+     * net's first forward then dies at the convInferShape weight-shape
+     * assertion because the conv weight blobs never materialize (the
+     * DexiNed graph, proven by the RUNG-H minimal repro in
+     * SketchProcessorTest). The affected consumer ({@link SketchEngine},
+     * per-call method-body parse in {@code detect}) deliberately does NOT
+     * extend this class — every NEW processor for an affected model must
+     * keep its parse in a method body at first use, never inside a
+     * constructor; if a future processor of an UNAFFECTED model is added
+     * here, verify its first on-device forward before trusting this eager
+     * load.
+     */
     protected NetProcessor(String modelPath, ILogger logger) {
         mLogger = logger;
         mTag = modelPath.substring(modelPath.lastIndexOf("/") + 1);

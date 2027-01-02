@@ -29,6 +29,7 @@ public enum ShareTarget {
     MAGIC_ERASER(R.string.title_magic_eraser, R.drawable.ic_magic_eraser_black),
     REDACT(R.string.title_redact, R.drawable.ic_redact_black),
     PHOTO_FILTER(R.string.title_photo_filter, R.drawable.ic_photo_filter_black),
+    SKETCH(R.string.title_sketch, R.drawable.ic_draw),
     AI_DETECT(R.string.title_ai_detect, R.drawable.ic_ai_detect_black),
     PHOTO_RESTORE(R.string.photo_restore_title, R.drawable.ic_photo_restore_black),
     BACKGROUND_REMOVAL(R.string.title_background_removal, R.drawable.ic_background_removal_black),

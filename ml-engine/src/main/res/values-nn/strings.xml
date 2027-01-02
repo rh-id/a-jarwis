@@ -15,6 +15,8 @@
     <string name="model_name_swin2sr_upscale">Oppskalering av bilete (Swin2SR)</string>
     <string name="model_name_depth_estimation">Djupnestimering (Depth Anything V2)</string>
     <string name="model_name_subject_seg">Fjern motivbakgrunn (ISNet)</string>
+    <string name="model_name_sketch">Kantdeteksjon (DexiNed)</string>
+
     <string name="feature_label_remove_background">Fjern bakgrunn</string>
     <string name="feature_label_lens_blur">Linseuskarphet</string>
     <string name="feature_label_magic_eraser">Magisk viskeler</string>
@@ -24,4 +26,5 @@
     <string name="feature_label_portrait_mode">Portrettmodus</string>
     <string name="feature_label_blur_face">Uklargjer ansikt</string>
     <string name="feature_label_neural_style">Nevrall stiloverføring</string>
+    <string name="feature_label_sketch">Neurall skisse</string>
 </resources>

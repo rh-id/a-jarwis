@@ -13,6 +13,7 @@ public class Routes {
     public static final String REDACT_EDITOR_PAGE = "/editor/redactEditor";
     public static final String BACKGROUND_REMOVAL_EDITOR_PAGE = "/editor/backgroundRemovalEditor";
     public static final String STYLE_EDITOR_PAGE = "/editor/styleEditor";
+    public static final String SKETCH_EDITOR_PAGE = "/editor/sketchEditor";
     public static final String PHOTO_RESTORE_EDITOR_PAGE = "/editor/photoRestore";
     public static final String PHOTO_FILTER_PAGE = "/editor/photoFilter";
     public static final String AI_DETECT_PAGE = "/editor/aiDetect";

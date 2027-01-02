@@ -15,6 +15,7 @@
     <string name="model_name_swin2sr_upscale">照片修复放大 (Swin2SR)</string>
     <string name="model_name_depth_estimation">深度估计 (Depth Anything V2)</string>
     <string name="model_name_subject_seg">主体背景移除 (ISNet)</string>
+    <string name="model_name_sketch">边缘检测 (DexiNed)</string>
     <string name="feature_label_remove_background">移除背景</string>
     <string name="feature_label_lens_blur">镜头模糊</string>
     <string name="feature_label_magic_eraser">魔法橡皮擦</string>
@@ -24,4 +25,5 @@
     <string name="feature_label_portrait_mode">人像模式</string>
     <string name="feature_label_blur_face">人脸模糊</string>
     <string name="feature_label_neural_style">神经风格迁移</string>
+    <string name="feature_label_sketch">神经素描</string>
 </resources>

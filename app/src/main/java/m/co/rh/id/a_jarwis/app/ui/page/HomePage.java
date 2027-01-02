@@ -100,6 +100,8 @@ public class HomePage extends StatefulView<Activity> implements RequireComponent
         metadataCleanerButton.setOnClickListener(this);
         Button imageUtilitiesButton = rootLayout.findViewById(R.id.button_image_utilities);
         imageUtilitiesButton.setOnClickListener(this);
+        Button sketchButton = rootLayout.findViewById(R.id.button_sketch);
+        sketchButton.setOnClickListener(this);
         ViewGroup containerAppBar = rootLayout.findViewById(R.id.container_app_bar);
         containerAppBar.addView(mAppBarSV.buildView(activity, container));
         return rootLayout;
@@ -169,6 +171,8 @@ public class HomePage extends StatefulView<Activity> implements RequireComponent
             mWorkflow.startMetadataCleaner();
         } else if (id == R.id.button_image_utilities) {
             mWorkflow.startImageUtilities();
+        } else if (id == R.id.button_sketch) {
+            mWorkflow.startSketch();
         }
     }
 

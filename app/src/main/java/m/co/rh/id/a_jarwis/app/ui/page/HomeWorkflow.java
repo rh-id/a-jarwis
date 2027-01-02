@@ -38,6 +38,7 @@ import m.co.rh.id.a_jarwis.ml_engine.provider.component.FaceEngine;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.MagicEraserEngine;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.PersonSegEngine;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.PhotoRestoreEngine;
+import m.co.rh.id.a_jarwis.ml_engine.provider.component.SketchEngine;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.SubjectSegEngine;
 import m.co.rh.id.alogger.ILogger;
 import m.co.rh.id.anavigator.component.INavigator;
@@ -58,6 +59,7 @@ class HomeWorkflow implements Serializable {
     private static final String DISPOSABLE_PHOTO_RESTORE_GATE = "DISPOSABLE_PHOTO_RESTORE_GATE";
     private static final String DISPOSABLE_LENS_BLUR_GATE = "DISPOSABLE_LENS_BLUR_GATE";
     private static final String DISPOSABLE_SUBJECT_GATE = "DISPOSABLE_SUBJECT_GATE";
+    private static final String DISPOSABLE_SKETCH_GATE = "DISPOSABLE_SKETCH_GATE";
 
     // RxDisposer key of the shared-image intake copy (issue #25), one key
     // for the whole batch so a re-share replaces (and disposes) the stale
@@ -90,6 +92,7 @@ class HomeWorkflow implements Serializable {
     // into the metadata cleaner flow on API <= 28 (the permission-result
     // switch shares the code space)
     private static final int REQUEST_CODE_IMAGE_UTILITIES = 17;
+    private static final int REQUEST_CODE_IMAGE_SKETCH = 18;
 
     private transient INavigator mNavigator;
     private transient ProviderValue<FaceEngine> mFaceEngine;
@@ -99,6 +102,7 @@ class HomeWorkflow implements Serializable {
     private transient ProviderValue<PhotoRestoreEngine> mPhotoRestoreEngine;
     private transient ProviderValue<DepthEngine> mDepthEngine;
     private transient ProviderValue<SubjectSegEngine> mSubjectSegEngine;
+    private transient ProviderValue<SketchEngine> mSketchEngine;
     // async-gate plumbing, re-wired in init like every other transient above
     private transient ExecutorService mExecutorService;
     private transient RxDisposer mRxDisposer;
@@ -136,6 +140,7 @@ class HomeWorkflow implements Serializable {
         mPhotoRestoreEngine = svProvider.lazyGet(PhotoRestoreEngine.class);
         mDepthEngine = svProvider.lazyGet(DepthEngine.class);
         mSubjectSegEngine = svProvider.lazyGet(SubjectSegEngine.class);
+        mSketchEngine = svProvider.lazyGet(SketchEngine.class);
     }
 
     public void startBlurFace() {
@@ -204,6 +209,21 @@ class HomeWorkflow implements Serializable {
     public void startMetadataCleaner() {
         requestWriteExternalStoragePermission(this::requestMediaLocationPermissionIfSupported,
                 REQUEST_CODE_IMAGE_METADATA_CLEANER);
+    }
+
+    /**
+     * Start the sketch flow: the standalone neural sketch editor. The
+     * DexiNed edge detection model availability is checked FIRST (the
+     * lens-blur gate-in-workflow shape: a missing model pushes the
+     * {@link ModelDownloadDialog} and the pick continues on a POSITIVE
+     * result), then a single-image pick feeds the dedicated editor (the
+     * sketch edit works on one image at a time).
+     */
+    public void startSketch() {
+        requestWriteExternalStoragePermission(() ->
+                startIfSketchModelAvailable(() ->
+                        pickImage(REQUEST_CODE_IMAGE_SKETCH, false)),
+                REQUEST_CODE_IMAGE_SKETCH);
     }
 
     /**
@@ -457,6 +477,16 @@ class HomeWorkflow implements Serializable {
         }, continueAction, "Background removal model availability check failed");
     }
 
+    private void startIfSketchModelAvailable(ContinueAction continueAction) {
+        runModelAvailabilityGate(DISPOSABLE_SKETCH_GATE, () -> {
+            ArrayList<String> missingModels = new ArrayList<>();
+            if (!mSketchEngine.get().isSketchAvailable()) {
+                missingModels.add(mSketchEngine.get().sketchModelId());
+            }
+            return missingModels;
+        }, continueAction, "Sketch model availability check failed");
+    }
+
     private void startModelDownload(List<String> missingModels, ContinueAction continueAction) {
         mNavigator.push(Routes.MODEL_DOWNLOAD_PAGE, new ModelDownloadDialog.ModelList(missingModels),
                 (navigator, navRoute, activity1, currentView) -> {
@@ -617,6 +647,9 @@ class HomeWorkflow implements Serializable {
                 // photo module
                 pushPhotoFilterEditor(uris);
                 break;
+            case SKETCH:
+                startIfSketchModelAvailable(() -> pushSketchEditor(uris));
+                break;
             case METADATA_CLEANER:
                 // no model gate, the EXIF summary and the privacy strip
                 // run on the in-box androidx ExifInterface
@@ -710,6 +743,8 @@ class HomeWorkflow implements Serializable {
             startMetadataCleaner();
         } else if (requestCode == REQUEST_CODE_IMAGE_UTILITIES) {
             startImageUtilities();
+        } else if (requestCode == REQUEST_CODE_IMAGE_SKETCH) {
+            startSketch();
         }
     }
 
@@ -743,6 +778,8 @@ class HomeWorkflow implements Serializable {
             pushMetadataCleaner(collectPickedUris(data));
         } else if (requestCode == REQUEST_CODE_IMAGE_UTILITIES) {
             pushImageUtilitiesEditor(collectPickedUris(data));
+        } else if (requestCode == REQUEST_CODE_IMAGE_SKETCH) {
+            pushSketchEditor(collectPickedUris(data));
         }
     }
 
@@ -841,6 +878,20 @@ class HomeWorkflow implements Serializable {
         ArrayList<String> uris = new ArrayList<>();
         uris.add(pickedUris.get(0).toString());
         mNavigator.push(Routes.PHOTO_FILTER_PAGE, new UriList(uris));
+    }
+
+    /**
+     * Push the interactive sketch editor page, the edit works on a single
+     * image so only the first given uri is taken (the magic eraser
+     * single-image pattern)
+     */
+    private void pushSketchEditor(List<Uri> pickedUris) {
+        if (pickedUris.isEmpty()) {
+            return;
+        }
+        ArrayList<String> uris = new ArrayList<>();
+        uris.add(pickedUris.get(0).toString());
+        mNavigator.push(Routes.SKETCH_EDITOR_PAGE, new UriList(uris));
     }
 
     /**

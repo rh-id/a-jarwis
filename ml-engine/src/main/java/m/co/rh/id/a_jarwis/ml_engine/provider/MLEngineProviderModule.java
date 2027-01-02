@@ -14,6 +14,7 @@ import m.co.rh.id.a_jarwis.ml_engine.provider.component.PersonSegEngine;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.PhotoFiltersEngine;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.PhotoRestoreEngine;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.QREngine;
+import m.co.rh.id.a_jarwis.ml_engine.provider.component.SketchEngine;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.STEngine;
 import m.co.rh.id.a_jarwis.ml_engine.provider.component.SubjectSegEngine;
 import m.co.rh.id.a_jarwis.ml_engine.provider.notifier.ModelChangeNotifier;
@@ -44,6 +45,8 @@ public class MLEngineProviderModule implements ProviderModule {
                 () -> new PhotoRestoreEngine(provider));
         providerRegistry.registerLazy(PhotoFiltersEngine.class,
                 () -> new PhotoFiltersEngine(provider));
+        providerRegistry.registerLazy(SketchEngine.class,
+                () -> new SketchEngine(provider));
         providerRegistry.registerLazy(ModelDownloader.class,
                 () -> new ModelDownloader(provider));
         providerRegistry.registerLazy(ModelDownloadStopReasonLogger.class,

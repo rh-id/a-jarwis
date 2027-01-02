@@ -54,6 +54,8 @@ public class MLEngineInstance implements ProviderDisposable {
     private static final String DEPTH_ESTIMATION_FILE = "depth_anything_v2_small.onnx";
     private static final String SUBJECT_SEG_PATH = BASE_PATH + "/subject-segmentation";
     private static final String SUBJECT_SEG_FILE = "isnet_general_use_1024_fp32.onnx";
+    private static final String SKETCH_EDGE_DETECTION_PATH = BASE_PATH + "/sketch-edge-detection";
+    private static final String SKETCH_EDGE_DETECTION_FILE = "edge_detection_dexined_2024sep.onnx";
     /**
      * Native-heap ceiling of the bounded settle poll before the ISNet
      * re-parse ({@link #settleNativeHeapBeforeSubjectSegReparse}): the
@@ -860,6 +862,9 @@ public class MLEngineInstance implements ProviderDisposable {
             case SUBJECT_SEG:
                 return new File(filesDir, SUBJECT_SEG_PATH
                         + "/" + SUBJECT_SEG_FILE);
+            case SKETCH_EDGE_DETECTION:
+                return new File(filesDir, SKETCH_EDGE_DETECTION_PATH
+                        + "/" + SKETCH_EDGE_DETECTION_FILE);
             default:
                 throw new IllegalArgumentException("Unknown model type: " + modelType);
         }
@@ -928,10 +933,12 @@ public class MLEngineInstance implements ProviderDisposable {
      * point where a model is recorded as USED: the last-used timestamp is
      * marked here (and only here) so the storage page shows a real
      * "last used" per model — the availability gates never mark it
-     * (a gate check is not a use)
+     * (a gate check is not a use). Package-private: the engine facades in
+     * this package resolve their model files through it (the
+     * SketchEngine.detect per-call parse precedent)
      */
     @NonNull
-    private File requireModelFile(ModelType modelType) {
+    File requireModelFile(ModelType modelType) {
         // isAvailable also runs the legacy file name migration when needed
         if (!isAvailable(mAppContext, modelType)) {
             File file = getModelFile(mAppContext, modelType);
@@ -1249,7 +1256,52 @@ public class MLEngineInstance implements ProviderDisposable {
                 "~171 MB",
                 "https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx",
                 "60920e99c45464f2ba57bee2ad08c919a52bbf852739e96947fbb4358c0d964a",
-                178_648_008L);
+                178_648_008L),
+        /**
+         * DexiNed dense hedged edge detection (Dense Edge Detection
+         * Network), the fp32 ONNX export distributed by the OpenCV model
+         * repository https://huggingface.co/opencv/edge_detection_dexined
+         * (upstream project https://github.com/xavysp/DexiNed). Licence:
+         * MIT, Copyright 2019 Xavier Soria Poma, primary source = the
+         * upstream GitHub LICENSE file. Download URL:
+         * https://huggingface.co/opencv/edge_detection_dexined/resolve/main/edge_detection_dexined_2024sep.onnx
+         * with the file sha256 PINNED (a50d01dc8481549c7dedb9eb3e0123b810a
+         * 016520df75e4669a504609982cdd0, 47,235,563 bytes) — the
+         * ModelDownloader validates the downloaded bytes against the pin,
+         * so any change of the file at the host fails the download
+         * (tamper-evident; the server-driven HF ETag logic cannot
+         * self-certify this way, the SUBJECT_SEG precedent).
+         * <p>
+         * Input: FIXED 512x512, BGR (no swapRB), the official OpenCV demo
+         * preprocessing — aspect-distorting resize, blobFromImage
+         * scalefactor 1.0 with the BGR scalar mean (103.5, 116.2, 123.6),
+         * no crop. Output: MULTIPLE separate single-channel (1, 1, 512,
+         * 512) side-output blobs of sigmoid LOGITS (the graph carries no
+         * final activation) — a single-Mat forward() would silently
+         * return an arbitrary side map, so {@link SketchEngine} reads
+         * them through the ALL-OUTPUTS forward(List) overload and fuses
+         * the LAST blob (the official demo semantics: the last side
+         * output is the fused edge map); the per-map postprocess is the
+         * official demo pair, sigmoid, then the min-max normalization to
+         * 0..255 (NORM_MINMAX).
+         * <p>
+         * THE NET IS NEVER CACHED: {@link SketchEngine#detect} parses the
+         * model in a METHOD BODY on every call — on the Android AAR
+         * builds a Net parsed inside a constructor fails its first
+         * forward at the convInferShape weight-shape assertion for this
+         * quantized graph (opencv/opencv#32197, the RUNG-H minimal
+         * repro), while the identical method-body parse always succeeds;
+         * the per-call Net instance is dropped at return and its
+         * finalizer reclaims the native net plus the retained dnn
+         * workspace.
+         */
+        SKETCH_EDGE_DETECTION("sketch-edge-detection",
+                R.string.model_name_sketch,
+                "DexiNed Edge Detection",
+                "~47 MB",
+                "https://huggingface.co/opencv/edge_detection_dexined/resolve/main/edge_detection_dexined_2024sep.onnx",
+                "a50d01dc8481549c7dedb9eb3e0123b810a016520df75e4669a504609982cdd0",
+                47_235_563L);
 
         private final String mId;
         @StringRes

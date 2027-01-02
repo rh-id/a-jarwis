@@ -15,6 +15,7 @@
     <string name="model_name_swin2sr_upscale">Agrandissement photo (Swin2SR)</string>
     <string name="model_name_depth_estimation">Estimation de profondeur (Depth Anything V2)</string>
     <string name="model_name_subject_seg">Suppression de l\'arrière-plan du sujet (ISNet)</string>
+    <string name="model_name_sketch">Détection de contours (DexiNed)</string>
     <string name="feature_label_remove_background">Supprimer l\'arrière-plan</string>
     <string name="feature_label_lens_blur">Flou d\'objectif</string>
     <string name="feature_label_magic_eraser">Gomme magique</string>
@@ -24,4 +25,5 @@
     <string name="feature_label_portrait_mode">Mode portrait</string>
     <string name="feature_label_blur_face">Flouter le visage</string>
     <string name="feature_label_neural_style">Transfert de style neuronal</string>
+    <string name="feature_label_sketch">Croquis neuronal</string>
 </resources>

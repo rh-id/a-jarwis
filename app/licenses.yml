@@ -586,3 +586,14 @@
   license: Apache License 2.0
   licenseUrl: https://github.com/DepthAnything/Depth-Anything-V2/blob/main/LICENSE
   url: https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/main/onnx/model.onnx
+# DexiNed edge detection model: the upstream xavysp/DexiNed repository LICENSE
+# is MIT, Copyright (c) 2019 Xavier Soria Poma; the OpenCV Hugging Face
+# distribution repo opencv/edge_detection_dexined carries an identical LICENSE
+# file. Both primary sources were verified directly per the project policy of
+# verifying primary sources over the HF metadata tags (upstream fetched
+# 2026-12-31, HF fetched 2026-12-31).
+- name: DexiNed edge detection model (edge_detection_dexined_2024sep.onnx)
+  copyrightHolder: 2019 Xavier Soria Poma
+  license: MIT
+  licenseUrl: https://github.com/xavysp/DexiNed/blob/master/LICENSE
+  url: https://huggingface.co/opencv/edge_detection_dexined

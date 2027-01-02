@@ -253,4 +253,55 @@
     <string name="utilities_result_capped">Result capped at 4096 px</string>
     <string name="utilities_result_dims">Result: %1$d × %2$d px</string>
     <string name="msg_discard_utilities_changes">Your edits have not been saved. Discard the changes?</string>
+    <!-- Sketch editor: the home tile / share target title, the control
+         labels and the 40 preset chip names. The sketch_style_* keys MUST
+         stay aligned with the SketchStyle preset table of the ml-engine
+         (one string per preset key suffix) -->
+    <string name="title_sketch">Sketch</string>
+    <string name="sketch_detecting_progress">Detecting edges…</string>
+    <string name="sketch_threshold">Threshold</string>
+    <string name="sketch_line_weight">Line weight</string>
+    <string name="sketch_invert">Invert</string>
+    <string name="msg_discard_sketch_changes">Your sketch edits have not been saved. Discard the changes?</string>
+    <string name="sketch_style_original">Original</string>
+    <string name="sketch_style_ink">Ink</string>
+    <string name="sketch_style_fine_liner">Fine liner</string>
+    <string name="sketch_style_coloring_page">Coloring page</string>
+    <string name="sketch_style_marker">Marker</string>
+    <string name="sketch_style_stamp">Stamp</string>
+    <string name="sketch_style_photocopy">Photocopy</string>
+    <string name="sketch_style_white_on_black">White on black</string>
+    <string name="sketch_style_double_outline">Double outline</string>
+    <string name="sketch_style_soft_pencil">Soft pencil</string>
+    <string name="sketch_style_hb_pencil">HB pencil</string>
+    <string name="sketch_style_dark_pencil">Dark pencil</string>
+    <string name="sketch_style_charcoal">Charcoal</string>
+    <string name="sketch_style_chalk">Chalk</string>
+    <string name="sketch_style_graphite_shading">Graphite shading</string>
+    <string name="sketch_style_lead_smudge">Lead smudge</string>
+    <string name="sketch_style_blueprint">Blueprint</string>
+    <string name="sketch_style_reverse_blueprint">Reverse blueprint</string>
+    <string name="sketch_style_conte_sanguine">Conté sanguine</string>
+    <string name="sketch_style_sepia_ink">Sepia ink</string>
+    <string name="sketch_style_terminal_green">Terminal green</string>
+    <string name="sketch_style_neon_cyan">Neon cyan</string>
+    <string name="sketch_style_purple_pencil">Purple pencil</string>
+    <string name="sketch_style_red_ink">Red ink</string>
+    <string name="sketch_style_crosshatch">Crosshatch</string>
+    <string name="sketch_style_engraving">Engraving</string>
+    <string name="sketch_style_halftone_dots">Halftone dots</string>
+    <string name="sketch_style_stipple">Stipple</string>
+    <string name="sketch_style_canvas_grain">Canvas grain</string>
+    <string name="sketch_style_water_paper">Water paper</string>
+    <string name="sketch_style_colored_pencil">Colored pencil</string>
+    <string name="sketch_style_color_outline">Color outline</string>
+    <string name="sketch_style_comic_panel">Comic panel</string>
+    <string name="sketch_style_photo_overlay">Photo overlay</string>
+    <string name="sketch_style_faded_sketch">Faded sketch</string>
+    <string name="sketch_style_ink_royal_blue">Royal blue ink</string>
+    <string name="sketch_style_ink_emerald">Emerald ink</string>
+    <string name="sketch_style_ink_amber">Amber ink</string>
+    <string name="sketch_style_ink_rose">Rose ink</string>
+    <string name="sketch_style_ink_slate">Slate ink</string>
+    <string name="sketch_style_ink_burgundy">Burgundy ink</string>
 </resources>

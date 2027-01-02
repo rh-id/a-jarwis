@@ -177,6 +177,23 @@ This is AI utility app for Android device, it basically uses AI model directly o
         re-running the model</li>
 </ul>
 
+### Sketch (Neural Line Drawings)
+<ul>
+    <li>Pick a photo and turn it into a clean line drawing with the on-device DexiNed
+        neural edge-detection model (~47 MB, downloaded on demand, MIT): detection runs
+        ONCE per photo and all 40 presets are instant post-processing of the cached soft
+        edge map, so switching styles never re-runs the network</li>
+    <li>40 presets across the line-art / pencil / duotone / texture / source-blend /
+        ink-color families from that ONE inference: binary ink lines and coloring pages,
+        graphite and charcoal pencil shading, blueprint/sepia duotones, crosshatch,
+        halftone and stipple contour screens, photo-blending color-pencil/comic/photo
+        modes and six colored inks</li>
+    <li>Threshold, line weight and invert controls with a live preview — the presets are
+        starting points and every control overrides the preset per render</li>
+    <li>Detection runs once at preview and the same cached edge map is reused at save,
+        so preview and saved image agree (the Lens Blur precedent); output saved as PNG</li>
+</ul>
+
 ### Image Utilities
 <ul>
     <li>A standalone home feature with its own tile and a dedicated multi-image editor for
